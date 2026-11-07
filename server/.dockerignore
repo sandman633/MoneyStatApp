@@ -3,3 +3,5 @@ dist
 .env
 coverage
 npm-debug.log
+.mail-preview
+.local-auth

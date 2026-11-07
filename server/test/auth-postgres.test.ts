@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import test from "node:test";
+import { Pool } from "pg";
+import { PostgresAuthStore } from "../src/auth-store.js";
+import { randomToken, sha256 } from "../src/security.js";
+import { PostgresFinancialStore } from "../src/financial-store.js";
+import { initialState } from "../src/financialModel.js";
+
+test("PostgreSQL: token expiry, replay, concurrent reset and session revocation", { skip: !process.env.AUTH_TEST_DATABASE_URL }, async () => {
+  // Dedicated test database only. Temporary schema isolates this test from existing data.
+  const url = process.env.AUTH_TEST_DATABASE_URL!;
+  const schema = `auth_test_${randomUUID().replaceAll("-", "")}`;
+  const admin = new Pool({ connectionString: url });
+  let pool: Pool | undefined;
+  try {
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    pool = new Pool({ connectionString: url, options: `-c search_path=${schema}` });
+    await pool.query(await readFile(resolve("migrations/002_auth.sql"), "utf8"));
+    await pool.query(await readFile(resolve("migrations/003_financial_sync.sql"), "utf8"));
+    await pool.query(await readFile(resolve("migrations/004_families.sql"), "utf8"));
+    const store = new PostgresAuthStore(pool);
+    const user = await store.register("test@example.com", "hash-original", "Тест");
+    assert.ok(user);
+    const finances = new PostgresFinancialStore(pool);
+    const state = initialState();
+    assert.equal((await finances.write(user.id, 0, state)).snapshot?.revision, 1);
+    assert.equal((await finances.write(user.id, 0, state)).snapshot?.revision, 1);
+    const changed = structuredClone(state); changed.accounts[0]!.name = "Новая карта";
+    assert.equal((await finances.write(user.id, 0, changed)).conflict, true);
+    assert.equal((await finances.write(user.id, 1, changed)).snapshot?.revision, 2);
+    assert.equal((await finances.read(user.id))?.state.accounts[0]?.name, "Новая карта");
+    const actor = { ...user, emailVerified: true };
+    const second = (await store.register("member@example.com", "hash-member", "Участник"))!;
+    const participant = { ...second, emailVerified: true };
+    const family = (await finances.family(actor, { action: "create", body: { name: "Семья PostgreSQL" } })).family as { id: string };
+    const invite = await finances.family(actor, { action: "invite", familyId: family.id });
+    await finances.family(participant, { action: "accept-invite", body: { token: invite.token } });
+    const familySnapshot = (await finances.family(actor, { action: "read", familyId: family.id })).snapshot as { revision: number; state: ReturnType<typeof initialState> };
+    const memberState = structuredClone(familySnapshot.state);
+    memberState.entries.push({ id: randomUUID(), kind: "income", amount: 100, accountId: memberState.accounts[0]!.id, categoryId: memberState.categories.find((item) => item.kind === "income")!.id, date: "2026-11-07", note: "Проверка SQL" });
+    await finances.family(participant, { action: "write", familyId: family.id, body: { revision: familySnapshot.revision, state: memberState } });
+    const deletion = await finances.family(actor, { action: "delete-preview", familyId: family.id });
+    await finances.family(actor, { action: "delete", familyId: family.id, body: { ...deletion, requestId: randomUUID() } });
+    assert.equal((await finances.read(user.id))?.entryAuthors?.[memberState.entries[0]!.id], participant.id);
+    await assert.rejects(finances.family(participant, { action: "read", familyId: family.id }), /Доступ/);
+    assert.equal(await store.register("test@example.com", "other", "Другой"), null);
+    const session = randomToken();
+    assert.equal(await store.login(user.id, "hash-original", session), true);
+    assert.equal((await store.session(session))?.emailVerified, false);
+    await pool.query("UPDATE auth_sessions SET expires_at=now()+interval '1 day' WHERE token_hash=$1", [sha256(session)]);
+    assert.equal((await store.session(session))?.id, user.id);
+    const renewed = await pool.query<{ renewed: boolean }>("SELECT expires_at>now()+interval '29 days' AS renewed FROM auth_sessions WHERE token_hash=$1", [sha256(session)]);
+    assert.equal(renewed.rows[0]?.renewed, true);
+    const expired = randomToken();
+    await store.issue(user.id, "verify", expired);
+    await pool.query("UPDATE auth_email_tokens SET expires_at=now()-interval '1 second' WHERE token_hash=$1", [sha256(expired)]);
+    assert.equal(await store.consume(expired, "verify"), false);
+    const token = randomToken();
+    await store.issue(user.id, "reset", token);
+    assert.equal(await store.consume(token, "verify"), false);
+    const results = await Promise.all([store.consume(token, "reset", "hash-new"), store.consume(token, "reset", "hash-other")]);
+    assert.deepEqual(results.sort(), [false, true]);
+    assert.equal(await store.session(session), null);
+    assert.equal(await store.login(user.id, "hash-original", randomToken()), false);
+    assert.equal((await store.find("test@example.com"))?.emailVerified, false);
+    assert.equal(await store.consume(token, "reset", "hash-replay"), false);
+  } finally {
+    await pool?.end();
+    await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+    await admin.end();
+  }
+});

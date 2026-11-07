@@ -1,4 +1,5 @@
 import { id, type Entry, type State } from "./model";
+import { profileId, readSession } from "./authClient";
 
 export type TelegramDraft = {
   id: string;
@@ -11,16 +12,21 @@ export type TelegramDraft = {
   createdByName?: string;
 };
 
-export type TelegramConfig = { url: string; token: string; revision: number };
-const storageKey = "moneystat.telegram-sync.v1";
+export type TelegramConfig = { url: string; token: string; revision: number; storageScope?: string };
+function currentStorageKey() {
+  const session = readSession();
+  return session ? `moneystat.telegram-sync.v1:${profileId(session)}` : "moneystat.telegram-sync.v1";
+}
 
 export function loadTelegramConfig(): TelegramConfig | null {
   try {
-    const value = JSON.parse(localStorage.getItem(storageKey) ?? "null") as Partial<TelegramConfig> | null;
-    return value?.url && value?.token ? { url: value.url, token: value.token, revision: Number.isSafeInteger(value.revision) ? value.revision! : 0 } : null;
+    const storageScope = currentStorageKey();
+    const value = JSON.parse(localStorage.getItem(storageScope) ?? "null") as Partial<TelegramConfig> | null;
+    return value?.url && value?.token ? { url: value.url, token: value.token, revision: Number.isSafeInteger(value.revision) ? value.revision! : 0, storageScope } : null;
   } catch { return null; }
 }
-export function saveTelegramConfig(value: TelegramConfig | null) {
+export function saveTelegramConfig(value: TelegramConfig | null, scope?: string) {
+  const storageKey = value?.storageScope ?? scope ?? currentStorageKey();
   if (value) localStorage.setItem(storageKey, JSON.stringify(value));
   else localStorage.removeItem(storageKey);
 }
@@ -40,11 +46,12 @@ async function request<T>(url: string, path: string, init: RequestInit, token?: 
   return body;
 }
 export async function linkTelegram(urlValue: string, code: string) {
+  const storageScope = currentStorageKey();
   const url = normalizeServerUrl(urlValue);
   if (!/^\d{8}$/.test(code.trim())) throw Error("Код привязки должен состоять из 8 цифр.");
   const value = await request<{ token: string }>(url, "/v1/link", { method: "POST", body: JSON.stringify({ code: code.trim(), deviceName: "MoneyStat" }) });
   if (!value.token) throw Error("Сервер не вернул токен устройства.");
-  const config = { url, token: value.token, revision: 0 };
+  const config = { url, token: value.token, revision: 0, storageScope };
   saveTelegramConfig(config);
   return config;
 }

@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 
 test("привязка Telegram, превью, импорт и защита от дублей", async ({ page }) => {
   let accountId = "", categoryId = "", acknowledgements = 0;

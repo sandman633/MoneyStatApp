@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -18,6 +18,7 @@ import {
   Download,
   Upload,
   Check,
+  Pencil,
   Leaf,
   type LucideIcon,
 } from "lucide-react";
@@ -35,7 +36,9 @@ import {
   type Entry,
   type Category,
 } from "./model";
-import { load, change, restore } from "./store";
+import { profileChangedEvent, profileStore } from "./store";
+import FinancialSync from "./SyncPanel";
+import type { AuthSession } from "./authClient";
 import { CategoryAppearance, categoryIcons } from "./CategoryAppearance";
 import Analytics from "./Analytics";
 import HistoryImport from "./HistoryImport";
@@ -60,10 +63,18 @@ function Symbol({ category }: { category?: Category }) {
   return <Icon size={22} />;
 }
 type Modal = Kind | "account" | "category" | null;
-export default function App() {
+export default function App({ accountPanel, accountNotice, spaceNotice, emailVerified = false, syncSession }: { accountPanel?: ReactNode; accountNotice?: string; spaceNotice?: string; emailVerified?: boolean; syncSession?: AuthSession }) {
+  const [{ load, change, restore, access, key: profileKey }] = useState(() => profileStore(syncSession?.user.id));
+  const [permissions, setPermissions] = useState<{ revision: number; authors: Record<string, string>; owners: Record<string, string> }>({ revision: 0, authors: {}, owners: {} });
+  const [editingEntry, setEditingEntry] = useState<Entry | null>(null);
+  const familyMember = syncSession?.space?.role === "member";
+  const spaceReady = !syncSession?.space || permissions.revision > 0;
+  const canManage = !familyMember && spaceReady;
+  const canEdit = (entry: Entry) => spaceReady && (!familyMember || (entry.kind !== "transfer" && permissions.authors[entry.id] === syncSession?.user.id));
+  const [syncStatus, setSyncStatus] = useState("");
   const [s, setS] = useState<State | null>(null),
     [error, setError] = useState(""),
-    [tab, setTab] = useState("overview"),
+    [tab, setTab] = useState(() => new URLSearchParams(location.hash.slice(1)).has("invite") ? "settings" : "overview"),
     [modal, setModal] = useState<Modal>(null),
     [month, setMonth] = useState(today().slice(0, 7)),
     [account, setAccount] = useState("all"),
@@ -78,6 +89,11 @@ export default function App() {
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
   useEffect(() => {
+    let alive = true;
+    const reload = () => { void Promise.all([load(), access()]).then(([value, rights]) => { if (alive) { setS(value); setPermissions(rights); } }).catch(() => { if (alive) setError("Не удалось обновить локальное пространство."); }); };
+    const updated = (event: Event) => { if ((event as CustomEvent).detail === profileKey) reload(); };
+    window.addEventListener(profileChangedEvent, updated);
+    void access().then((rights) => { if (alive) setPermissions(rights); });
     load()
       .then(setS)
       .catch(() =>
@@ -85,6 +101,7 @@ export default function App() {
           "Не удалось открыть локальную базу. Проверьте разрешение на хранение данных и перезапустите приложение.",
         ),
       );
+    return () => { alive = false; window.removeEventListener(profileChangedEvent, updated); };
   }, []);
   async function mutate(fn: (state: State) => void) {
     setBusy(true);
@@ -180,16 +197,21 @@ export default function App() {
   const monthlyCurrent = hovered ? expenseReport(s, monthlyRange, "month", [hovered.id], account, displayCurrency).total : 0;
   const monthlyPrevious = hovered ? expenseReport(s, previousMonthlyRange, "month", [hovered.id], account, displayCurrency).total : 0;
   function open(m: Modal) {
+    if (!spaceReady || ((m === "account" || m === "transfer") && !canManage)) { setError("Это действие доступно только главе семьи после загрузки данных."); return; }
+    setEditingEntry(null);
     setError("");
     setQuickAccountId(null);
     setModal(m);
   }
   function openForAccount(kind: "expense" | "income", accountId: string) {
+    if (!spaceReady) return;
+    setEditingEntry(null);
     setError("");
     setQuickAccountId(accountId);
     setModal(kind);
   }
   async function remove(e: Entry) {
+    if (!canEdit(e)) return;
     if (confirm("Удалить операцию? Балансы счетов будут пересчитаны."))
       await mutate((st) => {
         st.entries = st.entries.filter((x) => x.id !== e.id);
@@ -227,6 +249,7 @@ export default function App() {
     }
   }
   async function importFile(file?: File) {
+    if (!canManage) { setError("Восстанавливать семейную базу может только глава семьи."); return; }
     if (!file) return;
     try {
       if (file.size > 10 * 1024 * 1024) throw Error("Файл больше 10 МБ.");
@@ -255,7 +278,7 @@ export default function App() {
           </span>
           MoneyStat<span className="brand-dot">.</span>
         </a>
-        <div className="sidebar-label">ЛИЧНЫЕ ФИНАНСЫ</div>
+        <div className="sidebar-label">{syncSession?.space ? "СЕМЕЙНЫЕ ФИНАНСЫ" : "ЛИЧНЫЕ ФИНАНСЫ"}</div>
         <nav>
           {[
             ["overview", "Обзор", ChartPie],
@@ -277,7 +300,7 @@ export default function App() {
           })}
         </nav>
         <div className="sidebar-bottom">
-          <span className="offline-dot" /> Всё хранится на устройстве
+          <span className="offline-dot" /> Локальная копия и автообмен
           <p>Ваши деньги. Ваша ясность.</p>
         </div>
       </aside>
@@ -305,9 +328,13 @@ export default function App() {
             </p>
           </div>
           <span className="local-badge">
-            <span className="offline-dot" /> Локально
+            <span className="offline-dot" /> Автообмен
           </span>
         </header>
+        <p className="space-label">{syncSession?.space ? `Семья: ${syncSession.space.name} · ${familyMember ? "участник" : "глава"}` : "Личные счета"}{!spaceReady && " · ожидается первая загрузка"}</p>
+        {spaceNotice && <p className="account-notice sync-warning" role="note">{spaceNotice}</p>}
+        {(syncStatus || accountNotice) && <p className={`account-notice${/офлайн|Нужен повторный|Подтвердите|не могут|не выполнен/.test(syncStatus) ? " sync-warning" : ""}`} role="note" aria-live="polite">{syncStatus || accountNotice}</p>}
+        {syncSession && <FinancialSync session={syncSession} onStatus={setSyncStatus} />}
         {error && (
           <div role="alert" className="alert">
             {error}
@@ -622,6 +649,7 @@ export default function App() {
                           {to ? ` → ${to.name}` : ""}
                           {e.note ? ` · ${e.note}` : ""}
                         </small>
+                        {syncSession?.space && <small>Автор: {syncSession.space.members.find((member) => member.userId === permissions.authors[e.id])?.displayName ?? (permissions.authors[e.id] ? `участник ${permissions.authors[e.id].slice(0, 8)}` : "глава семьи")}</small>}
                       </div>
                       <time dateTime={e.date}>
                         {new Date(e.date + "T12:00:00").toLocaleDateString(
@@ -651,13 +679,16 @@ export default function App() {
                           <small>→ {fmt(e.received!, to.currency)}</small>
                         )}
                       </div>
+                      <div className="entry-actions">{canEdit(e) && <button aria-label="Редактировать операцию" onClick={() => { setEditingEntry(e); setModal(e.kind); setError(""); }}><Pencil size={17} /></button>}
                       <button
                         className="delete"
+                        disabled={!canEdit(e)}
                         aria-label="Удалить операцию"
                         onClick={() => remove(e)}
                       >
                         <Trash2 size={17} />
                       </button>
+                      </div>
                     </div>
                   );
                 })}</div>;
@@ -674,10 +705,10 @@ export default function App() {
         {tab === "accounts" && (
           <>
             <div className="section-actions">
-              <button className="primary" onClick={() => open("account")}>
+              <button className="primary" disabled={!canManage} onClick={() => open("account")}>
                 <Plus size={18} /> Новый счёт
               </button>
-              <button onClick={() => open("transfer")}>
+              <button disabled={!canManage} onClick={() => open("transfer")}>
                 <ArrowLeftRight size={18} /> Перевод
               </button>
             </div>
@@ -687,9 +718,11 @@ export default function App() {
                   <Wallet />
                   <span className="currency-tag">{a.currency}</span>
                   <h2>{a.name}</h2>
+                  <small>Владелец: {syncSession?.space ? syncSession.space.members.find((member) => member.userId === syncSession.space?.ownerId)?.displayName ?? "глава семьи" : syncSession?.user.displayName ?? "вы"}</small>
+                  {canManage && <button onClick={async () => { const name = prompt("Новое название счёта", a.name)?.trim(); if (name && name !== a.name) await mutate((state) => { state.accounts.find((item) => item.id === a.id)!.name = name; }); }}>Переименовать счёт</button>}
                   <label>
                     Валюта счёта
-                    <select aria-label={`Валюта счёта ${a.name}`} value={a.currency} disabled={busy} onChange={async (e) => {
+                    <select aria-label={`Валюта счёта ${a.name}`} value={a.currency} disabled={busy || !canManage} onChange={async (e) => {
                       const currency = e.target.value;
                       if (currency === a.currency) return;
                       if (!confirm(`Изменить валюту счёта «${a.name}» с ${a.currency} на ${currency}? Начальный баланс и все суммы операций этого счёта будут пересчитаны по текущему курсу. Суммы других счетов не изменятся.`)) return;
@@ -713,6 +746,7 @@ export default function App() {
         )}
         {tab === "settings" && (
           <div className="settings-grid">
+            {accountPanel}
             <section className="panel">
               <div className="panel-heading">
                 <h2>Курсы валют</h2>
@@ -726,6 +760,7 @@ export default function App() {
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
+                  if (!canManage) return;
                   const f = new FormData(e.currentTarget),
                     code = String(f.get("currency")).trim().toUpperCase(),
                     rate = Number(String(f.get("rate")).replace(",", "."));
@@ -777,7 +812,7 @@ export default function App() {
                     />
                   </label>
                 </div>
-                <button className="primary" disabled={busy}>
+                <button className="primary" disabled={busy || !canManage}>
                   Сохранить курс
                 </button>
               </form>
@@ -788,7 +823,7 @@ export default function App() {
                 <Download size={20} />
               </div>
               <p className="help">
-                Данные хранятся только на этом устройстве. Сохраняйте копию
+                Экспортируется текущее пространство. Сохраняйте копию
                 перед переустановкой приложения. Файл содержит все счета,
                 операции, категории и курсы без шифрования.
               </p>
@@ -800,6 +835,7 @@ export default function App() {
                   <Upload size={18} /> Восстановить
                   <input
                     type="file"
+                    disabled={!canManage}
                     accept=".json,application/json"
                     onChange={(e) => {
                       void importFile(e.target.files?.[0]);
@@ -809,19 +845,19 @@ export default function App() {
                 </label>
               </div>
               <p className="help">
-                Синхронизации и авторизации нет. На Windows и Android ведутся
-                независимые базы.
+                Локальная копия сохраняется всегда. После разрешения загрузки
+                каждое сохранение запускает синхронизацию с сервером.
               </p>
             </section>
-            <HistoryImport backup={backup} replace={async (value) => {
+            {canManage && <HistoryImport backup={backup} replace={async (value) => {
               setS(await restore(value));
               setAccount("all"); setCategory("all"); setDisplayMode("account"); setHoverCategory(null);
               setError(""); setPeriodMode("month");
               const latest = value.entries.map((e) => e.date).sort().at(-1) ?? today();
               setMonth(latest.slice(0, 7)); setDay(latest);
               setNotice(`История Monefy импортирована. Все данные заменены: ${value.accounts.length} счетов, ${value.entries.length} операций.`);
-            }} />
-            <TelegramSync state={s} apply={mutate} />
+            }} />}
+            {emailVerified && !syncSession?.space && <TelegramSync key={state.accounts[0]?.id} state={s} apply={mutate} />}
             <section className="panel categories-panel">
               <div className="panel-heading">
                 <h2>Ваши категории</h2>
@@ -841,6 +877,22 @@ export default function App() {
                         <span key={c.id} style={{ color: c.color }}>
                           <Symbol category={c} />
                           {c.name}
+                          {canManage && <><button aria-label={`Переименовать категорию ${c.name}`} onClick={async () => {
+                            const name = prompt("Новое название категории", c.name)?.trim();
+                            if (!name || name === c.name) return;
+                            await mutate((state) => {
+                              if (state.categories.some((item) => item.id !== c.id && item.kind === c.kind && item.name.toLowerCase() === name.toLowerCase())) throw Error("Такая категория уже есть.");
+                              state.categories.find((item) => item.id === c.id)!.name = name;
+                            });
+                          }}><Pencil size={13} /></button><button aria-label={`Удалить категорию ${c.name}`} onClick={async () => {
+                            if (!confirm(`Удалить категорию «${c.name}»? Операции сохранятся в категории «Другое» соответствующего типа.`)) return;
+                            await mutate((state) => {
+                              let replacement = state.categories.find((item) => item.id !== c.id && item.kind === c.kind && item.name.trim().toLowerCase() === "другое");
+                              if (!replacement) { replacement = { id: id(), name: "Другое", kind: c.kind, color: "#a2aaa5", icon: "other" }; state.categories.push(replacement); }
+                              for (const entry of state.entries) if (entry.categoryId === c.id) entry.categoryId = replacement.id;
+                              state.categories = state.categories.filter((item) => item.id !== c.id);
+                            });
+                          }}><Trash2 size={13} /></button></>}
                         </span>
                       ))}
                   </div>
@@ -856,6 +908,7 @@ export default function App() {
       {modal && (
         <Editor
           kind={modal}
+          existingEntry={editingEntry ?? undefined}
           initialAccountId={quickAccountId ?? selectedAccount?.id}
           initialDate={periodMode === "day" ? day : today()}
           state={s}
@@ -872,6 +925,7 @@ export default function App() {
 }
 function Editor({
   kind,
+  existingEntry,
   initialAccountId,
   initialDate,
   state,
@@ -881,6 +935,7 @@ function Editor({
   save,
 }: {
   kind: Exclude<Modal, null>;
+  existingEntry?: Entry;
   initialAccountId?: string;
   initialDate: string;
   state: State;
@@ -889,19 +944,19 @@ function Editor({
   close: () => void;
   save: (fn: (s: State) => void) => Promise<void>;
 }) {
-  const [from, setFrom] = useState(initialAccountId ?? state.accounts[0].id),
-    [to, setTo] = useState(state.accounts.find((a) => a.id !== (initialAccountId ?? state.accounts[0].id))?.id ?? ""),
-    [amount, setAmount] = useState(""),
+  const [from, setFrom] = useState(existingEntry?.accountId ?? initialAccountId ?? state.accounts[0].id),
+    [to, setTo] = useState(existingEntry?.toId ?? state.accounts.find((a) => a.id !== (initialAccountId ?? state.accounts[0].id))?.id ?? ""),
+    [amount, setAmount] = useState(existingEntry ? (existingEntry.amount / 100).toFixed(2) : ""),
     [newCategory, setNewCategory] = useState(false),
     [newName, setNewName] = useState(""),
     [icon, setIcon] = useState("other"),
     [color, setColor] = useState("#65a88c"),
     [catKind, setCatKind] = useState<"expense" | "income">("expense"),
     [cat, setCat] = useState(
-      state.categories.find((c) => c.kind === kind)?.id ?? "",
+      existingEntry?.categoryId ?? state.categories.find((c) => c.kind === kind)?.id ?? "",
     ),
     [localError, setLocalError] = useState("");
-  const source = state.accounts.find((a) => a.id === from)!,
+  const source = state.accounts.find((a) => a.id === from) ?? state.accounts[0],
     target = state.accounts.find((a) => a.id === to),
     cross = kind === "transfer" && target?.currency !== source.currency;
   let suggested = "";
@@ -960,7 +1015,7 @@ function Editor({
         const created: Category | undefined = newCategory && kind !== "transfer"
           ? { id: id(), name: newName.trim(), kind, color, icon } : undefined;
         const entry: Entry = {
-          id: id(),
+          id: existingEntry?.id ?? id(),
           kind,
           accountId: from,
           amount: money(amount),
@@ -982,7 +1037,11 @@ function Editor({
               throw Error("Такая категория уже есть.");
             s.categories.push(created);
           }
-          s.entries.push(entry);
+          if (existingEntry) {
+            const index = s.entries.findIndex((item) => item.id === existingEntry.id);
+            if (index < 0) throw Error("Операция уже удалена. Обновите данные.");
+            s.entries[index] = { ...entry, ...(existingEntry.externalId ? { externalId: existingEntry.externalId } : {}) };
+          } else s.entries.push(entry);
         });
       }
     } catch (e) {
@@ -1012,7 +1071,7 @@ function Editor({
       <div className="modal-heading">
         <div>
           <div className="eyebrow">MONEYSTAT</div>
-          <h2>{titles[kind]}</h2>
+          <h2>{existingEntry ? "Редактирование операции" : titles[kind]}</h2>
         </div>
         <button
           type="button"
@@ -1134,7 +1193,7 @@ function Editor({
                     <input
                       key={`${suggested}-${to}`}
                       name="received"
-                      defaultValue={suggested}
+                      defaultValue={existingEntry?.received !== undefined ? (existingEntry.received / 100).toFixed(2) : suggested}
                       inputMode="decimal"
                       required
                     />
@@ -1180,8 +1239,8 @@ function Editor({
                 </div>}
               </fieldset>
             )}
-            <label>Заметка<input name="note" placeholder="Необязательно" maxLength={300} /></label>
-            <label>Дата<input name="date" type="date" defaultValue={initialDate} required /></label>
+            <label>Заметка<input name="note" placeholder="Необязательно" defaultValue={existingEntry?.note ?? ""} maxLength={300} /></label>
+            <label>Дата<input name="date" type="date" defaultValue={existingEntry?.date ?? initialDate} required /></label>
           </>
         )}
         <button

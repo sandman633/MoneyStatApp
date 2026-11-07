@@ -1,0 +1,52 @@
+import { serverUrl, type AuthSession } from "./authClient";
+import { profileStore } from "./store";
+import { mergeStates, same, type Snapshot } from "../server/src/syncModel";
+import { validate, type State } from "./model";
+
+export class SyncError extends Error {
+  constructor(readonly status: number, message: string, readonly code?: string) { super(message); }
+}
+async function request(session: AuthSession, body?: object): Promise<{ status: number; snapshot: Snapshot | null }> {
+  let response: Response;
+  try {
+    const path = session.space ? `/v1/families/${encodeURIComponent(session.space.id)}/sync` : "/v1/sync";
+    response = await fetch(`${serverUrl(session.server)}${path}`, { method: body ? "POST" : "GET", signal: AbortSignal.timeout(20000),
+      headers: { Authorization: `Bearer ${session.token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  } catch { throw new SyncError(0, "Нет связи с сервером. Вы временно работаете офлайн. Изменения сохранены и будут синхронизированы при следующем подключении."); }
+  const value = await response.json().catch(() => ({}));
+  if (!response.ok && response.status !== 409) {
+    const message = response.status >= 500 || response.status === 404
+      ? "Сервер синхронизации недоступен. Вы временно работаете офлайн. Изменения сохранены; при восстановлении связи обмен продолжится."
+      : response.status === 413 ? "База превышает лимит отправки 10 МБ. Локальные данные сохранены."
+      : value.error || "Сервер не выполнил синхронизацию. Данные сохранены локально; повторим попытку.";
+    throw new SyncError(response.status, message, typeof value.code === "string" ? value.code : undefined);
+  }
+  const snapshot = value.snapshot;
+  if (snapshot !== null) {
+    if (!snapshot || !Number.isSafeInteger(snapshot.revision) || snapshot.revision < 1 || typeof snapshot.updatedAt !== "string") throw new SyncError(500, "Некорректный ответ сервера. Локальные данные сохранены.");
+    validate(snapshot.state);
+  }
+  return { status: response.status, snapshot };
+}
+
+export async function synchronize(session: AuthSession, store: ReturnType<typeof profileStore>): Promise<void> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { local, meta } = await store.syncInfo();
+    const remote = (await request(session)).snapshot;
+    if (!meta.consent) throw new SyncError(428, "Подтвердите загрузку прежней базы в аккаунт. После подтверждения обмен будет автоматическим.");
+    let next = local;
+    let replace = false;
+    if (remote) {
+      if (meta.base) next = mergeStates(meta.base, local, remote.state);
+      else if (meta.pristine && same(meta.pristine, local)) { next = remote.state; replace = true; }
+      else if (!same(local, remote.state)) next = mergeStates({ version: 1, accounts: [], categories: [], entries: [], rates: {} }, local, remote.state);
+    } else if (meta.base) throw new SyncError(503, "Серверная база исчезла. Локальная копия сохранена; требуется проверить восстановление сервера.");
+    if (remote && same(next, remote.state)) { await store.acceptSnapshot(local, remote, replace); return; }
+    const result = await request(session, { revision: remote?.revision ?? 0, state: next });
+    if (result.status === 409) continue;
+    if (!result.snapshot) throw new SyncError(500, "Сервер не подтвердил сохранение.");
+    await store.acceptSnapshot(local, result.snapshot, replace);
+    return;
+  }
+  throw new SyncError(429, "Серверная база активно изменяется. Локальные записи сохранены; обмен повторится автоматически.");
+}

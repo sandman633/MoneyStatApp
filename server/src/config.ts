@@ -1,4 +1,9 @@
+import { loadAuthConfig, type AuthConfig } from "./auth-mail.js";
+
 export interface Config {
+  auth?: AuthConfig;
+  telegramEnabled: boolean;
+  authRateLimitPerMinute: number;
   port: number;
   databaseUrl: string;
   databaseSsl: boolean;
@@ -25,15 +30,20 @@ function integer(env: NodeJS.ProcessEnv, key: string, fallback: number, min: num
 }
 
 export function loadConfig(env = process.env): Config {
-  const secret = required(env, "TELEGRAM_WEBHOOK_SECRET");
-  if (secret.length < 16 || !/^[A-Za-z0-9_-]+$/.test(secret)) throw new Error("TELEGRAM_WEBHOOK_SECRET must be at least 16 URL-safe characters");
-  const allowed = new Set(required(env, "TELEGRAM_ALLOWED_USER_IDS").split(",").map((v) => v.trim()).filter((v) => /^\d+$/.test(v)));
-  if (!allowed.size) throw new Error("TELEGRAM_ALLOWED_USER_IDS contains no valid IDs");
+  const auth = loadAuthConfig(env);
+  const telegramEnabled = env.TELEGRAM_ENABLED !== "false";
+  const secret = telegramEnabled ? required(env, "TELEGRAM_WEBHOOK_SECRET") : "";
+  if (telegramEnabled && (secret.length < 16 || !/^[A-Za-z0-9_-]+$/.test(secret))) throw new Error("TELEGRAM_WEBHOOK_SECRET must be at least 16 URL-safe characters");
+  const allowed = new Set((telegramEnabled ? required(env, "TELEGRAM_ALLOWED_USER_IDS") : "").split(",").map((v) => v.trim()).filter((v) => /^\d+$/.test(v)));
+  if (telegramEnabled && !allowed.size) throw new Error("TELEGRAM_ALLOWED_USER_IDS contains no valid IDs");
   return {
+    ...(auth ? { auth } : {}),
+    telegramEnabled,
+    authRateLimitPerMinute: integer(env, "AUTH_RATE_LIMIT_PER_MINUTE", 10, 1, 120),
     port: integer(env, "PORT", 8080, 1, 65535),
     databaseUrl: required(env, "DATABASE_URL"),
     databaseSsl: env.DATABASE_SSL === "true",
-    botToken: required(env, "TELEGRAM_BOT_TOKEN"),
+    botToken: telegramEnabled ? required(env, "TELEGRAM_BOT_TOKEN") : "",
     webhookSecret: secret,
     allowedUserIds: allowed,
     corsOrigins: new Set((env.CORS_ALLOWED_ORIGINS ?? "").split(",").map((v) => v.trim()).filter(Boolean)),

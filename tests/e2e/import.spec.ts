@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 
 test("импорт Monefy заменяет базу, переводит названия и сохраняет переводы", async ({ page }) => {
   const csv = [

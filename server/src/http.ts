@@ -4,6 +4,13 @@ import type { Database } from "./db.js";
 import { parseBearer, randomToken, safeEqualText } from "./security.js";
 import { TelegramBot, type TelegramUpdate } from "./telegram.js";
 import { validateAck, validateCatalog } from "./validation.js";
+import { AuthService } from "./auth.js";
+import { AuthError } from "./auth-security.js";
+import { PostgresAuthStore } from "./auth-store.js";
+import { createAuthMailer } from "./auth-mail.js";
+import { authPage } from "./auth-page.js";
+import { PostgresFinancialStore, type FinancialStore } from "./financial-store.js";
+import { validate, type State } from "./financialModel.js";
 
 type Json = Record<string, unknown> | unknown[];
 
@@ -46,8 +53,11 @@ async function readJson(req: IncomingMessage, limit: number): Promise<unknown> {
 
 const object = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
-export function createHandler(config: Config, db: Database, bot = new TelegramBot(config, db)) {
+export function createHandler(config: Config, db: Database, bot = new TelegramBot(config, db),
+  auth = config.auth ? new AuthService(new PostgresAuthStore(db.pool), config.auth, createAuthMailer(config.auth)) : undefined,
+  finances: FinancialStore = new PostgresFinancialStore(db.pool)) {
   const limiter = new RateLimiter(config.rateLimitPerMinute);
+  const authLimiter = new RateLimiter(config.authRateLimitPerMinute);
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     try {
       const origin = req.headers.origin;
@@ -65,7 +75,54 @@ export function createHandler(config: Config, db: Database, bot = new TelegramBo
       if (!limiter.allow(remote || "unknown")) throw new HttpError(429, "rate limit exceeded");
       const url = new URL(req.url ?? "/", "http://localhost");
 
+      if ((url.pathname === "/v1/families" || url.pathname.startsWith("/v1/families/")) && auth) {
+        if (origin && origin !== config.auth?.publicUrl && !config.corsOrigins.has(origin)) throw new HttpError(403, "origin not allowed");
+        const user = await auth.financialUser(req.headers.authorization);
+        const body = req.method === "POST" ? await readJson(req, 10 * 1024 * 1024) : {};
+        if (!object(body)) throw new HttpError(400, "Некорректный запрос.");
+        const parts = url.pathname.split("/").filter(Boolean);
+        let action = "";
+        if (parts.length === 2) action = req.method === "GET" ? "list" : req.method === "POST" ? "create" : "";
+        else if (parts.length === 3 && req.method === "POST" && ["preview-invite", "accept-invite"].includes(parts[2]!)) action = parts[2]!;
+        else if (parts.length === 4) {
+          const suffix = parts[3]!;
+          if (suffix === "sync") action = req.method === "GET" ? "read" : req.method === "POST" ? "write" : "";
+          else if (suffix === "invites" && req.method === "GET") action = "invites";
+          else if (req.method === "POST" && ["invite", "revoke-invite", "leave", "remove-member", "transfer-preview", "transfer", "delete-preview", "delete"].includes(suffix)) action = suffix;
+        }
+        if (!action) throw new HttpError(404, "Маршрут семьи не найден.");
+        const result = await finances.family(user, { action, ...(parts.length === 4 ? { familyId: parts[2]! } : {}), body });
+        json(res, result.conflict ? 409 : 200, result); return;
+      }
+
+      if (url.pathname === "/v1/sync" && auth) {
+        if (origin && origin !== config.auth?.publicUrl && !config.corsOrigins.has(origin)) throw new HttpError(403, "origin not allowed");
+        const user = await auth.financialUser(req.headers.authorization);
+        if (req.method === "GET") { json(res, 200, { snapshot: await finances.read(user.id) }); return; }
+        if (req.method === "POST") {
+          const body = await readJson(req, 10 * 1024 * 1024);
+          if (!object(body) || !Number.isSafeInteger(body.revision) || (body.revision as number) < 0) throw new HttpError(400, "Некорректная версия базы.");
+          try { validate(body.state as State); } catch { throw new HttpError(400, "Финансовая база не прошла проверку. Локальные данные сохранены."); }
+          const result = await finances.write(user.id, body.revision as number, body.state as State);
+          json(res, result.conflict ? 409 : 200, { snapshot: result.snapshot }); return;
+        }
+        throw new HttpError(405, "method not allowed");
+      }
+
+      if (auth && req.method === "GET" && ["/auth/verify", "/auth/reset"].includes(url.pathname)) {
+        authPage(res, url.pathname.endsWith("reset") ? "reset" : "verify"); return;
+      }
+      if (url.pathname.startsWith("/v1/auth/")) {
+        if (!auth) throw new HttpError(404, "not found");
+        if (origin && origin !== config.auth?.publicUrl && !config.corsOrigins.has(origin)) throw new HttpError(403, "origin not allowed");
+        if (req.method !== "GET" && !authLimiter.allow(remote || "unknown")) throw new HttpError(429, "Слишком много попыток. Повторите через минуту.");
+        const body = req.method === "POST" ? await readJson(req, Math.min(config.bodyLimitBytes, 4096)) : undefined;
+        const result = await auth.handle(req.method ?? "", url.pathname, body, req.headers.authorization);
+        json(res, result.status, result.body); return;
+      }
+
       if (req.method === "GET" && url.pathname === "/healthz") { await db.health(); json(res, 200, { ok: true }); return; }
+      if (!config.telegramEnabled) throw new HttpError(404, "not found");
       if (req.method === "POST" && url.pathname === "/telegram/webhook") {
         if (!safeEqualText(req.headers["x-telegram-bot-api-secret-token"] as string | undefined, config.webhookSecret)) throw new HttpError(401, "invalid webhook secret");
         const update = await readJson(req, config.bodyLimitBytes) as TelegramUpdate;
@@ -104,7 +161,7 @@ export function createHandler(config: Config, db: Database, bot = new TelegramBo
       throw new HttpError(404, "not found");
     } catch (error) {
       if (res.headersSent) { res.end(); return; }
-      if (error instanceof HttpError) { json(res, error.status, { error: error.message }); return; }
+      if (error instanceof HttpError || error instanceof AuthError) { json(res, error.status, { error: error.message, ...(error instanceof AuthError && error.code ? { code: error.code } : {}) }); return; }
       console.error("Request failed", error);
       json(res, 500, { error: "internal server error" });
     }

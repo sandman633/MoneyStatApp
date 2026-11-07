@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 test("доход, расход, валютный перевод, перезапуск и копия", async ({
   page,
 }, info) => {

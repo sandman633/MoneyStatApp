@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 
 test("новая категория внутри расхода сохраняет ввод, цвет и иконку", async ({ page }, info) => {
   await page.goto("/");

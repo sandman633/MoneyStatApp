@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 import { initialState } from "../../src/model";
 
 test("аналитика: категории, дни, месяцы, годы, сравнение и подсказка обзора", async ({ page }, info) => {

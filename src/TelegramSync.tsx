@@ -42,7 +42,7 @@ export default function TelegramSync({ state, apply }: { state: State; apply: (f
     } catch (e) { setError(e instanceof Error ? e.message : "Ошибка импорта Telegram."); }
     finally { setBusy(false); }
   }
-  function disconnect() { if (!confirm("Отключить это устройство от Telegram? Операции на сервере не удалятся.")) return; saveTelegramConfig(null); setConfig(null); setDrafts([]); setNotice("Telegram отключён на этом устройстве."); }
+  function disconnect() { if (!confirm("Отключить это устройство от Telegram? Операции на сервере не удалятся.")) return; saveTelegramConfig(null, config?.storageScope); setConfig(null); setDrafts([]); setNotice("Telegram отключён на этом устройстве."); }
   return <section className="panel telegram-sync">
     <div className="panel-heading"><h2>Telegram-бот</h2><Send size={20} /></div>
     {!config ? <>

@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 
 test("формы закрываются кликом снаружи и остаются открытыми при клике внутри", async ({ page }) => {
   await page.goto("/");

@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 import { initialState, today } from "../../src/model";
 
 test("валютный знак, диаграмма, дата и смена валюты основного счёта", async ({ page }) => {

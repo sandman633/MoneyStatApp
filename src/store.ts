@@ -1,37 +1,159 @@
 import Dexie, { type Table } from "dexie";
 import { initialState, validate, type State } from "./model";
+import { mergeStates, same, type Snapshot } from "../server/src/syncModel";
+
+export interface SyncMeta { consent: boolean; revision: number; base: State | null; pristine: State | null; lastSync?: string; entryAuthors?: Record<string, string>; accountOwners?: Record<string, string> }
+export const profileChangedEvent = "moneystat-profile-changed";
+export const profileMutationEvent = "moneystat-profile-mutated";
+function notify(key: string, mutation = false) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(profileChangedEvent, { detail: key }));
+  if (mutation) window.dispatchEvent(new CustomEvent(profileMutationEvent, { detail: key }));
+}
 class Database extends Dexie {
   data!: Table<{ key: string; value: State }, string>;
+  meta!: Table<{ key: string; value: string }, string>;
   constructor() {
     super("MoneyStat");
     this.version(1).stores({ data: "key" });
+    this.version(2).stores({ data: "key", meta: "key" });
   }
 }
 export const db = new Database();
-export async function load(): Promise<State> {
-  return db.transaction("rw", db.data, async () => {
-    let row = await db.data.get("state");
+let stateKey = "state";
+export function selectProfile(profile: string): void {
+  stateKey = `profile:${profile}`;
+}
+
+export async function legacyPreview(): Promise<{ accounts: number; entries: number } | null> {
+  const key = stateKey;
+  return db.transaction("r", db.data, db.meta, async () => {
+    if (await db.meta.get("legacy-owner") || await db.meta.get(`legacy-choice:${key}`) || await db.data.get(key)) return null;
+    const legacy = await db.data.get("state");
+    if (!legacy) return null;
+    validate(legacy.value);
+    return { accounts: legacy.value.accounts.length, entries: legacy.value.entries.length };
+  });
+}
+
+export async function resolveLegacy(importData: boolean): Promise<void> {
+  const key = stateKey;
+  await db.transaction("rw", db.data, db.meta, async () => {
+    if (importData) {
+      if (await db.meta.get("legacy-owner") || await db.data.get(key)) throw Error("Эти данные уже привязаны или профиль не пуст.");
+      const legacy = await db.data.get("state");
+      if (!legacy) throw Error("Прежняя база не найдена.");
+      validate(legacy.value);
+      await db.data.put({ key, value: legacy.value });
+      await db.meta.put({ key: "legacy-owner", value: key });
+      await db.meta.put({ key: `sync:${key}`, value: JSON.stringify({ consent: true, revision: 0, base: null, pristine: null }) });
+    }
+    // The original State v1 remains in place as a device-local safety copy.
+    await db.meta.put({ key: `legacy-choice:${key}`, value: importData ? "imported" : "skipped" });
+  });
+}
+export function profileStore(actorId?: string, key = stateKey) {
+  return {
+    load: () => load(key),
+    change: (update: (state: State) => void) => change(update, key, actorId),
+    restore: (value: unknown) => restore(value, key),
+    key,
+    syncInfo: () => syncInfo(key),
+    access: async () => {
+      const stored = await db.meta.get(`sync:${key}`);
+      const meta = stored ? JSON.parse(stored.value) as SyncMeta : null;
+      return { revision: meta?.revision ?? 0, authors: meta?.entryAuthors ?? {}, owners: meta?.accountOwners ?? {} };
+    },
+    consent: () => consentSync(key),
+    acceptSnapshot: (sent: State, snapshot: Snapshot, replace = false) => acceptSnapshot(key, sent, snapshot, replace),
+    backup: async (state: State) => {
+      validate(state);
+      await db.transaction("rw", db.meta, async () => {
+        const backups = JSON.parse((await db.meta.get(`backups:${key}`))?.value ?? "[]") as { at: string; state: State }[];
+        backups.push({ at: new Date().toISOString(), state });
+        await db.meta.put({ key: `backups:${key}`, value: JSON.stringify(backups.slice(-5)) });
+      });
+    },
+    backups: async () => JSON.parse((await db.meta.get(`backups:${key}`))?.value ?? "[]") as { at: string; state: State }[],
+  };
+}
+export function storeForProfile(profile: string, actorId?: string) { return profileStore(actorId, `profile:${profile}`); }
+export async function load(key = stateKey): Promise<State> {
+  return db.transaction("rw", db.data, db.meta, async () => {
+    let row = await db.data.get(key);
     if (!row) {
-      row = { key: "state", value: initialState() };
+      row = { key, value: initialState() };
       await db.data.put(row);
+      if (!await db.meta.get(`sync:${key}`)) await db.meta.put({ key: `sync:${key}`, value: JSON.stringify({ consent: true, revision: 0, base: null, pristine: row.value }) });
     }
     validate(row.value);
     return row.value;
   });
 }
-export async function change(update: (s: State) => void): Promise<State> {
-  return db.transaction("rw", db.data, async () => {
-    const row = await db.data.get("state");
+export async function change(update: (s: State) => void, key = stateKey, actorId?: string): Promise<State> {
+  const result = await db.transaction("rw", db.data, db.meta, async () => {
+    const row = await db.data.get(key);
     if (!row) throw Error("База ещё не готова.");
+    const existingEntries = new Set(row.value.entries.map((entry) => entry.id));
     update(row.value);
     validate(row.value);
     await db.data.put(row);
+    if (actorId) {
+      const stored = await db.meta.get(`sync:${key}`);
+      if (stored) {
+        const meta = JSON.parse(stored.value) as SyncMeta;
+        meta.entryAuthors ??= {};
+        for (const entry of row.value.entries) if (!existingEntries.has(entry.id)) meta.entryAuthors[entry.id] ??= actorId;
+        await db.meta.put({ key: `sync:${key}`, value: JSON.stringify(meta) });
+      }
+    }
     return row.value;
   });
+  notify(key, true); return result;
 }
-export async function restore(value: unknown): Promise<State> {
+export async function restore(value: unknown, key = stateKey): Promise<State> {
   validate(value as State);
   const state = value as State;
-  await db.data.put({ key: "state", value: state });
+  await db.data.put({ key, value: state });
+  notify(key, true);
   return state;
+}
+
+async function syncInfo(key: string): Promise<{ local: State; meta: SyncMeta }> {
+  await load(key);
+  return db.transaction("r", db.data, db.meta, async () => {
+    const row = (await db.data.get(key))!;
+    validate(row.value);
+    const stored = await db.meta.get(`sync:${key}`);
+    const meta: SyncMeta = stored ? JSON.parse(stored.value) : { consent: false, revision: 0, base: null, pristine: null };
+    if (meta.base) validate(meta.base);
+    return { local: row.value, meta };
+  });
+}
+async function consentSync(key: string) {
+  await db.transaction("rw", db.meta, async () => {
+    const stored = await db.meta.get(`sync:${key}`);
+    const meta: SyncMeta = stored ? JSON.parse(stored.value) : { consent: false, revision: 0, base: null, pristine: null };
+    await db.meta.put({ key: `sync:${key}`, value: JSON.stringify({ ...meta, consent: true }) });
+  });
+}
+async function acceptSnapshot(key: string, sent: State, snapshot: Snapshot, replace: boolean) {
+  validate(snapshot.state);
+  await db.transaction("rw", db.data, db.meta, async () => {
+    const current = (await db.data.get(key))!.value;
+    const stored = await db.meta.get(`sync:${key}`);
+    const previous: SyncMeta | null = stored ? JSON.parse(stored.value) : null;
+    // A different tab may already have accepted a newer server revision.
+    if (previous && previous.revision > snapshot.revision) return;
+    if (replace && !same(current, sent)) throw Error("Локальные данные изменились во время выбора. Повторите синхронизацию.");
+    const state = replace ? snapshot.state : mergeStates(sent, current, snapshot.state);
+    validate(state);
+    const backups = JSON.parse((await db.meta.get(`backups:${key}`))?.value ?? "[]") as { at: string; state: State }[];
+    if (!backups.length || !same(backups[backups.length - 1]!.state, current)) backups.push({ at: new Date().toISOString(), state: current });
+    if (!same(current, state)) backups.push({ at: new Date().toISOString(), state });
+    await db.meta.put({ key: `backups:${key}`, value: JSON.stringify(backups.slice(-5)) });
+    await db.data.put({ key, value: state });
+    await db.meta.put({ key: `sync:${key}`, value: JSON.stringify({ consent: true, revision: snapshot.revision, base: snapshot.state, pristine: null, lastSync: new Date().toISOString(), entryAuthors: { ...previous?.entryAuthors, ...snapshot.entryAuthors }, accountOwners: snapshot.accountOwners ?? {} }) });
+  });
+  notify(key);
 }

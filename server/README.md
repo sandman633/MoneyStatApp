@@ -145,3 +145,10 @@ npm.cmd run build
 ```
 
 Tests are dependency-light Node tests for money parsing, credential parsing, configuration, and sync payload validation. Integration deployment should additionally exercise the migration against the target PostgreSQL version and use Telegram's `getWebhookInfo` to verify delivery.
+# Сервер аккаунтов
+
+Семьи и серверная авторизация: [families.md](../docs/families.md). Миграция `004_families.sql` добавляет авторство и семейный реестр. `GET/POST /v1/families/...` требуют подтверждённой сессии; роль/авторство из тела запроса не принимаются. Перемещение счетов и удаление семьи транзакционны. Локальный адаптер работает без PostgreSQL, после обновления нужен перезапуск.
+
+Добавлен `GET/POST /v1/sync` для подтверждённых пользователей: миграция `003_financial_sync`, [контракт](../docs/financial-sync.md). В локальном режиме база хранится в `.local-auth/finances.json`, API нужно перезапустить после обновления. Production использует PostgreSQL. Клиент обменивается после каждого сохранения, при запуске и восстановлении связи; ручных конфликтных диалогов нет.
+
+Помимо Telegram MVP добавлен API аккаунтов: [контракт и запуск](../docs/auth-api.md), [настройка почты](../docs/email-setup.md). Для production-включения нужны миграция `002_auth`, `AUTH_ENABLED=true` и почтовые настройки из `.env.example`. `TELEGRAM_ENABLED=false` позволяет запускать сервер аккаунтов отдельно от бота. Вход подключён к UI. Для разработки без PostgreSQL, домена и почтового сервиса выполните из корня репозитория `npm.cmd run dev:server`, затем в другом терминале `npm.cmd run dev`; [подробная инструкция](../docs/local-development.md).

@@ -6,7 +6,7 @@ Use this file as the first orientation point. Read only the files relevant to th
 
 - Local personal-finance diary for browser, Windows/Electron, and Android/Capacitor. UI language: Russian.
 - Product behavior and acceptance rules: `docs/system-requirements.md` (authoritative). User-facing setup: `README.md`.
-- Financial state remains local IndexedDB. There is no account system, telemetry, automatic exchange-rate feed, or full device sync. The optional `server/` stores only the Telegram catalog, wizard state, and pending queue; it never receives existing financial history.
+- Accounts are mandatory. Verified users automatically sync personal or selected family State v1 with the server after each saved mutation and on startup/reconnection; local IndexedDB is the working copy and temporary offline fallback, never a selectable standalone mode. Existing local-only profiles require explicit upload consent. See `docs/financial-sync.md` and `docs/families.md`. Family ownership, memberships and entry authorship are server-controlled metadata outside State v1. Members cannot manage accounts or modify others' entries. Moves/deletion must be atomic and preserve connected transfers. No telemetry or automatic exchange-rate feed. The legacy Telegram queue is not yet integrated with family-account authorization.
 - Money values are integer hundredths. Never use floats for stored money. Transfers are one `transfer` entry with `amount` (source) and `received` (target); they never count as income/expense.
 - Preserve State v1 backup compatibility unless a task explicitly authorizes a migration. All persisted/restored state must pass `validate()`.
 - Historical analytics use current rates. Display-currency conversion must not mutate entries.
@@ -70,7 +70,7 @@ flowchart LR
 
 ## Where to change things
 
-- Money rules, State fields, validation: `src/model.ts`; add focused tests in `tests/model.test.ts`.
+- Money rules, State fields, validation: shared `server/src/financialModel.ts`, re-exported by `src/model.ts`; add focused tests in `tests/model.test.ts`. Sync merge: `server/src/syncModel.ts`; most recently server-accepted incoming entity changes win, never compare device clocks. Preserve financial validation and reject invalid merges without discarding records.
 - Analytics calculations: `src/analyticsModel.ts`; UI in `src/Analytics.tsx`; tests in `tests/analytics.test.ts` and `tests/e2e/analytics.spec.ts`.
 - Database semantics: `src/store.ts`. Keep mutations transactional.
 - Monefy mapping/parsing: `src/monefyImport.ts`; import UI in `src/HistoryImport.tsx`; tests in `tests/monefyImport.test.ts` and `tests/e2e/import.spec.ts`.

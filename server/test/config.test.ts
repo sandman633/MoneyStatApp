@@ -9,3 +9,10 @@ test("configuration parses allowlists and safe defaults", () => {
   assert.equal(config.bodyLimitBytes, 65536);
 });
 test("configuration rejects a weak webhook secret", () => assert.throws(() => loadConfig({ ...env, TELEGRAM_WEBHOOK_SECRET: "short" })));
+
+test("account server can run independently of Telegram", () => {
+  const config = loadConfig({ DATABASE_URL: env.DATABASE_URL, TELEGRAM_ENABLED: "false", AUTH_ENABLED: "true", AUTH_PUBLIC_URL: "http://localhost:8080", AUTH_MAIL_MODE: "directory" });
+  assert.equal(config.telegramEnabled, false);
+  assert.equal(config.botToken, "");
+  assert.equal(config.auth?.mailMode, "directory");
+});
