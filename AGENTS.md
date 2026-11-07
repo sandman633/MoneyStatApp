@@ -6,6 +6,7 @@ Use this file as the first orientation point. Read only the files relevant to th
 
 - Local personal-finance diary for browser, Windows/Electron, and Android/Capacitor. UI language: Russian.
 - Product behavior and acceptance rules: `docs/system-requirements.md` (authoritative). User-facing setup: `README.md`.
+- Implementation status and code/test links: `docs/requirements-status.md`. Read its relevant row before opening topic docs; it is navigation, not a second specification.
 - Accounts are mandatory. Verified users automatically sync personal or selected family State v1 with the server after each saved mutation and on startup/reconnection; local IndexedDB is the working copy and temporary offline fallback, never a selectable standalone mode. Existing local-only profiles require explicit upload consent. See `docs/financial-sync.md` and `docs/families.md`. Family ownership, memberships and entry authorship are server-controlled metadata outside State v1. Members cannot manage accounts or modify others' entries. Moves/deletion must be atomic and preserve connected transfers. No telemetry or automatic exchange-rate feed. The legacy Telegram queue is not yet integrated with family-account authorization.
 - Money values are integer hundredths. Never use floats for stored money. Transfers are one `transfer` entry with `amount` (source) and `received` (target); they never count as income/expense.
 - Preserve State v1 backup compatibility unless a task explicitly authorizes a migration. All persisted/restored state must pass `validate()`.
@@ -16,9 +17,15 @@ Use this file as the first orientation point. Read only the files relevant to th
 
 ```text
 src/
-  main.tsx                React entry point
+  main.tsx                React entry point -> AccountApp
+  AccountApp.tsx          login, cached sessions, profile/space selection
+  authClient.ts           auth API and scoped session identity
+  FamilyPanel.tsx         family management, invitations, moves, access archives
+  familyClient.ts         family API client
+  SyncPanel.tsx           sync triggers, retries, status and backup export
+  financialSync.ts        snapshot exchange, versions and automatic merge
   App.tsx                 app shell, navigation, overview/accounts/settings, editors
-  model.ts                State types, money math, balances, conversion, validation
+  model.ts                re-export of shared server/src/financialModel.ts
   store.ts                Dexie IndexedDB load/change/restore transactions
   Analytics.tsx           analytics UI and comparative histogram
   analyticsModel.ts       pure expense aggregation/date-range logic
@@ -35,7 +42,18 @@ tests/
 electron/main.cjs          hardened Windows Electron shell
 android/                   generated/native Capacitor Android project
 scripts/convert-monefy.mjs offline Monefy CSV -> MoneyStat JSON converter
-server/                    standalone Telegram webhook + PostgreSQL sync service
+server/
+  src/http.ts             API routing and authorization guards
+  src/auth*.ts            auth service, PostgreSQL store, passwords and email
+  src/sessionPolicy.ts    rolling session lifetime
+  src/local.ts            loopback development API and file/mail adapters
+  src/index.ts            production PostgreSQL API and legacy Telegram entry
+  src/financialModel.ts   shared State v1, money math and validation
+  src/syncModel.ts        snapshot merge and integrity checks
+  src/financial-store.ts  personal/family persistence and atomic transactions
+  src/familyModel.ts      roles, invitations, account moves and family deletion
+  test/                   server tests; PostgreSQL integration is optional
+  migrations/             numbered SQL migrations
 docs/system-requirements.md product/system requirements
 docs/telegram-integration.md Telegram architecture, bot flow, deployment contract
 docs/telegram-timeweb.md Timeweb Cloud VPS deployment/migration runbook
@@ -48,7 +66,22 @@ package.json               commands, dependencies, packaging
 
 ```mermaid
 flowchart LR
-  main[main.tsx] --> App[App.tsx]
+  main[main.tsx] --> Account[AccountApp.tsx]
+  Account --> App[App.tsx]
+  Account --> AuthClient[authClient.ts]
+  Account --> Families[FamilyPanel.tsx / familyClient.ts]
+  App --> Sync[SyncPanel.tsx / financialSync.ts]
+  Sync --> Store
+  AuthClient --> Server[server API]
+  Families --> Server
+  Sync --> Server
+  Server --> Auth[auth.ts / sessionPolicy.ts]
+  Server --> Finance[financial-store.ts]
+  Finance --> FamilyModel[familyModel.ts]
+  Finance --> Merge[syncModel.ts]
+  Model --> Shared[server/financialModel.ts]
+  FamilyModel --> Shared
+  Merge --> Shared
   App --> Model[model.ts]
   App --> Store[store.ts]
   Store --> Model
@@ -70,6 +103,9 @@ flowchart LR
 
 ## Where to change things
 
+- Accounts/sessions: `src/AccountApp.tsx`, `src/authClient.ts`, `server/src/auth.ts`, `server/src/sessionPolicy.ts`; contract `docs/auth-api.md`.
+- Families/permissions: `src/FamilyPanel.tsx`, `server/src/familyModel.ts`, `server/src/financial-store.ts`; contract `docs/families.md`.
+- Sync scheduling/status: `src/SyncPanel.tsx`; protocol: `src/financialSync.ts`; contract `docs/financial-sync.md`.
 - Money rules, State fields, validation: shared `server/src/financialModel.ts`, re-exported by `src/model.ts`; add focused tests in `tests/model.test.ts`. Sync merge: `server/src/syncModel.ts`; most recently server-accepted incoming entity changes win, never compare device clocks. Preserve financial validation and reject invalid merges without discarding records.
 - Analytics calculations: `src/analyticsModel.ts`; UI in `src/Analytics.tsx`; tests in `tests/analytics.test.ts` and `tests/e2e/analytics.spec.ts`.
 - Database semantics: `src/store.ts`. Keep mutations transactional.
@@ -83,9 +119,12 @@ flowchart LR
 
 ```powershell
 npm.cmd ci
+npm.cmd run dev:server # separate terminal; no PostgreSQL required locally
 npm.cmd run dev
 npm.cmd test
 npm.cmd run build
+npm.cmd --prefix server test
+npm.cmd --prefix server run build
 $env:CHROMIUM_PATH='C:\Program Files\Google\Chrome\Application\chrome.exe'; npm.cmd run test:e2e
 npm.cmd run desktop
 npm.cmd run android:sync
@@ -96,6 +135,9 @@ Run the smallest relevant test first, then `npm.cmd test` and `npm.cmd run build
 
 ## Editing rules
 
+- Read only the relevant requirement, code and tests using targeted `rg` searches; do not dump all docs or large source files.
+- When behavior changes, update the authoritative requirement, relevant topic document and registry row. Keep acceptance IDs stable; link actual code/tests and distinguish automated coverage from deployment/device validation.
+- When entry points/modules change, update this map. Separate superseded proposals from current rules and retain unresolved user decisions. The registry records evidence, not duplicate acceptance text.
 - Preserve unrelated dirty-worktree changes. Check `git status --short` before and after work.
 - Use UTF-8 and Russian user-facing copy. Keep code identifiers in English.
 - Prefer pure functions for financial/date calculations and test edge cases: zero, negative balances, rounding, leap years, empty selections, mixed currencies, malformed imports.
