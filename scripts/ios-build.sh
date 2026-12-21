@@ -25,7 +25,7 @@ app="$out/build/Build/Products/Release-iphoneos/App.app"
 test -s "$app/public/index.html"
 cmp dist/index.html "$app/public/index.html"
 plutil -lint "$app/Info.plist"
-xcrun lipo -verify_arch arm64 "$app/App"
+xcrun lipo "$app/App" -verify_arch arm64
 mkdir -p "$out/Payload" release
 ditto "$app" "$out/Payload/App.app"
 ipa="$PWD/release/$name-unsigned.ipa"
