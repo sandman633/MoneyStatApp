@@ -19,10 +19,9 @@ test("Оформление следует системе и запоминает
   await button("Тёмная").click();
   await page.emulateMedia({ colorScheme: "light" });
   await expect(root).toHaveAttribute("data-theme", "dark");
-  const slider = page.getByRole("slider", { name: "Свой оттенок" });
-  await slider.press("ArrowRight");
-  await expect(slider).toHaveValue("266");
-  await expect(root).toHaveCSS("--hue", "266");
+  await expect(page.getByRole("slider")).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Цвет акцента" }).getByRole("button")).toHaveCount(4);
+  await expect(root).toHaveCSS("--hue", "265");
   await button("Сбросить").click();
   await expect(button("Океан")).toHaveAttribute("aria-pressed", "true");
   await expect(root).toHaveAttribute("data-theme", "light");

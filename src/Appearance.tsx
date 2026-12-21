@@ -66,10 +66,6 @@ export default function Appearance() {
           </span>{label}
         </button>)}
     </div>
-    <label className="hue-picker">Свой оттенок
-      <input type="range" min="0" max="359" value={theme.hue} aria-valuetext={theme.hue + "°"}
-        onChange={event => change({ ...theme, hue: event.target.valueAsNumber })} />
-    </label>
     {!saved && <p role="status">Выбор действует до закрытия приложения.</p>}
   </section>;
 }
