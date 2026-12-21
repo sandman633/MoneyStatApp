@@ -1,3 +1,4 @@
+import Appearance from "./Appearance";
 import { createRoot } from "react-dom/client";
 import Analytics from "./Analytics";
 import { initialState, today, validate } from "./model";
@@ -21,6 +22,7 @@ createRoot(document.getElementById("root")!).render(
   <main style={{ padding: "calc(env(safe-area-inset-top) + 20px) 14px calc(env(safe-area-inset-bottom) + 20px)", maxWidth: 1100, margin: "auto" }}>
     <h1>MoneyStat · Демо</h1>
     <p>Пример за текущий месяц. Попробуйте сменить период или категорию. Данные вымышлены, подключение к серверу отключено.</p>
+    <Appearance />
     <Analytics state={state} />
   </main>,
 );

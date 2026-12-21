@@ -1,3 +1,4 @@
+import Appearance from "./Appearance";
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { Leaf, LogOut, Mail, RefreshCw } from "lucide-react";
 import App from "./App";
@@ -175,5 +176,6 @@ function AuthForm({ initialServer, onLogin, onBack }: { initialServer: string; o
       {mode === "login" && <button disabled={busy} onClick={() => changeMode("forgot")}>Забыли пароль?</button>}
       {onBack && <button disabled={busy} onClick={onBack}>Вернуться к локальной работе</button>}
     </div>
+    <details className="appearance-disclosure"><summary>Оформление</summary><Appearance /></details>
   </section></main>;
 }

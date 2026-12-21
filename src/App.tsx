@@ -1,3 +1,4 @@
+import Appearance from "./Appearance";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowDownLeft,
@@ -453,7 +454,7 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
                     style={{
                       background: gradient
                         ? `conic-gradient(${gradient})`
-                        : "#e7eee7",
+                        : "var(--line)",
                     }}
                   >
                     <div className="donut-hole">
@@ -746,6 +747,7 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
         )}
         {tab === "settings" && (
           <div className="settings-grid">
+            <Appearance />
             {accountPanel}
             <section className="panel">
               <div className="panel-heading">

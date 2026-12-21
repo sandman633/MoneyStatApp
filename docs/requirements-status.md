@@ -35,7 +35,7 @@
 | ANALYTICS-01–02 | Реализовано | [Analytics](../src/Analytics.tsx), [analyticsModel](../src/analyticsModel.ts), [App](../src/App.tsx) | [analytics unit](../tests/analytics.test.ts), [analytics UI](../tests/e2e/analytics.spec.ts) |
 | Импорт Monefy | Реализовано | [HistoryImport](../src/HistoryImport.tsx), [monefyImport](../src/monefyImport.ts) | [parser](../tests/monefyImport.test.ts), [import UI](../tests/e2e/import.spec.ts) |
 | BACKUP-01; State v1, JSON-копии, транзакции | Реализовано | [financialModel](../server/src/financialModel.ts), [store](../src/store.ts) | [model](../tests/model.test.ts), [profiles](../tests/profiles.test.ts), [app](../tests/e2e/app.spec.ts) |
-| UI-01–02 | Реализовано; покрытие частичное | [App](../src/App.tsx), [styles](../src/style.css) | [desktop/mobile workflows](../tests/e2e/app.spec.ts), [modal backdrop](../tests/e2e/modal-backdrop.spec.ts); полный аудит доступности не выполнен |
+| UI-01–02 | Реализовано; покрытие частичное | [App](../src/App.tsx), [styles](../src/style.css), [оформление](../src/Appearance.tsx) | [темы и палитры](../tests/e2e/appearance.spec.ts), [desktop/mobile workflows](../tests/e2e/app.spec.ts), [modal backdrop](../tests/e2e/modal-backdrop.spec.ts); полный аудит доступности не выполнен |
 
 ## Telegram и развёртывание
 
