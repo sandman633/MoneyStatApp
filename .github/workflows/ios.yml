@@ -1,0 +1,36 @@
+name: MoneyStat iOS
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: "HTTPS API origin (leave empty for offline preview)"
+        required: false
+        type: string
+  push:
+    branches: [ios/iphone-build]
+    paths: ['.github/workflows/ios.yml', 'scripts/ios-build.sh', 'src/iosPreview.tsx']
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: bash scripts/ios-build.sh
+        env:
+          VITE_API_URL: ${{ inputs.api_url }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoneyStat-iPhone-unsigned
+          path: release/*-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14

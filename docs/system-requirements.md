@@ -92,6 +92,7 @@
 - Аналитика: [Analytics.tsx](../src/Analytics.tsx), [analyticsModel.ts](../src/analyticsModel.ts), [analytics.css](../src/analytics.css). Агрегация выполняется локально; отдельное хранилище и сетевые запросы не нужны.
 - Telegram MVP: клиент [TelegramSync.tsx](../src/TelegramSync.tsx), протокол/идемпотентный импорт [telegramSyncModel.ts](../src/telegramSyncModel.ts), отдельный Node/PostgreSQL-сервис в [server/](../server/) и дизайн [telegram-integration.md](telegram-integration.md).
 - Хранилище: IndexedDB через Dexie, [store.ts](../src/store.ts); одна запись состояния в базе MoneyStat.
+- IOS-01. [Сборка iOS](ios.md) для личной установки создаёт неподписанный IPA. Без API доступна только изолированная демонстрация аналитики на вымышленных данных. С HTTPS API действуют общие требования аккаунтов, синхронизации и State v1.
 - Оболочки: [electron/](../electron/) для Windows и [android/](../android/) для Android.
 - Сборка: TypeScript + Vite. Проверки: Vitest и Playwright (desktop/mobile).
 - Иконки: [Lucide](https://github.com/lucide-icons/lucide), бесплатные для личного и коммерческого использования, лицензия ISC; используются из установленного пакета, работают офлайн.

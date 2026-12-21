@@ -81,6 +81,10 @@ cd android
 
 Windows: `gradlew.bat assembleDebug`. APK: `android/app/build/outputs/apk/debug/app-debug.apk`. Это отладочная сборка, не релиз для Google Play. Для распространения потребуется собственный ключ подписи. После изменения интерфейса повторите `npm run android:sync`.
 
+## iPhone
+
+[Экспериментальная сборка iOS и установка с Windows](docs/ios.md). Без адреса API доступна демонстрация аналитики с вымышленными данными. Для обычного клиента укажите HTTPS-адрес API при сборке.
+
 ## Автоматические сборки
 
 GitHub Actions (`.github/workflows/build.yml`) запускает unit/E2E тесты, затем Windows NSIS и Android debug APK. Результаты доступны в Artifacts соответствующего запуска. Добавление workflow не означает, что сборки уже прошли: проверьте результат запуска Actions.

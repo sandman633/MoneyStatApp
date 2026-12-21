@@ -23,3 +23,7 @@ android/**/build/
 .DS_Store
 *.jks
 *.keystore
+
+# Generated from the pinned Capacitor iOS template on each clean build.
+/ios/
+*.ipa
