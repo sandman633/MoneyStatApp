@@ -1,3 +1,4 @@
+import { SyncEvents } from "./syncEvents.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Config } from "./config.js";
 import type { Database } from "./db.js";
@@ -56,9 +57,10 @@ const object = (value: unknown): value is Record<string, unknown> => typeof valu
 export function createHandler(config: Config, db: Database, bot = new TelegramBot(config, db),
   auth = config.auth ? new AuthService(new PostgresAuthStore(db.pool), config.auth, createAuthMailer(config.auth)) : undefined,
   finances: FinancialStore = new PostgresFinancialStore(db.pool)) {
+  const events = new SyncEvents();
   const limiter = new RateLimiter(config.rateLimitPerMinute);
   const authLimiter = new RateLimiter(config.authRateLimitPerMinute);
-  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+  const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     try {
       const origin = req.headers.origin;
       if (origin && config.corsOrigins.has(origin)) {
@@ -86,24 +88,37 @@ export function createHandler(config: Config, db: Database, bot = new TelegramBo
         else if (parts.length === 3 && req.method === "POST" && ["preview-invite", "accept-invite"].includes(parts[2]!)) action = parts[2]!;
         else if (parts.length === 4) {
           const suffix = parts[3]!;
-          if (suffix === "sync") action = req.method === "GET" ? "read" : req.method === "POST" ? "write" : "";
+          if (suffix === "sync-events" && req.method === "GET") action = "read";
+          else if (suffix === "sync") action = req.method === "GET" ? "read" : req.method === "POST" ? "write" : "";
           else if (suffix === "invites" && req.method === "GET") action = "invites";
           else if (req.method === "POST" && ["invite", "revoke-invite", "leave", "remove-member", "transfer-preview", "transfer", "delete-preview", "delete"].includes(suffix)) action = suffix;
         }
         if (!action) throw new HttpError(404, "Маршрут семьи не найден.");
         const result = await finances.family(user, { action, ...(parts.length === 4 ? { familyId: parts[2]! } : {}), body });
+        const channel = `family:${parts[2]}`;
+        if (parts[3] === "sync-events") { events.subscribe(channel, res); return; }
+        if (!result.conflict && ["write", "transfer", "delete", "remove-member", "leave"].includes(action)) {
+          events.notify(channel, ["delete", "remove-member", "leave"].includes(action));
+          if (action === "transfer" || action === "delete") events.notify(`personal:${user.id}`);
+        }
         json(res, result.conflict ? 409 : 200, result); return;
       }
 
-      if (url.pathname === "/v1/sync" && auth) {
+      if ((url.pathname === "/v1/sync" || url.pathname === "/v1/sync-events") && auth) {
         if (origin && origin !== config.auth?.publicUrl && !config.corsOrigins.has(origin)) throw new HttpError(403, "origin not allowed");
         const user = await auth.financialUser(req.headers.authorization);
+        if (url.pathname === "/v1/sync-events") {
+          if (req.method !== "GET") throw new HttpError(405, "method not allowed");
+          events.subscribe(`personal:${user.id}`, res);
+          return;
+        }
         if (req.method === "GET") { json(res, 200, { snapshot: await finances.read(user.id) }); return; }
         if (req.method === "POST") {
           const body = await readJson(req, 10 * 1024 * 1024);
           if (!object(body) || !Number.isSafeInteger(body.revision) || (body.revision as number) < 0) throw new HttpError(400, "Некорректная версия базы.");
           try { validate(body.state as State); } catch { throw new HttpError(400, "Финансовая база не прошла проверку. Локальные данные сохранены."); }
           const result = await finances.write(user.id, body.revision as number, body.state as State);
+          if (!result.conflict) events.notify(`personal:${user.id}`);
           json(res, result.conflict ? 409 : 200, { snapshot: result.snapshot }); return;
         }
         throw new HttpError(405, "method not allowed");
@@ -166,4 +181,5 @@ export function createHandler(config: Config, db: Database, bot = new TelegramBo
       json(res, 500, { error: "internal server error" });
     }
   };
+  return Object.assign(handle, { closeEvents: () => events.close() });
 }

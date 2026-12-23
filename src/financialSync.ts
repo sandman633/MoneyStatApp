@@ -10,7 +10,7 @@ async function request(session: AuthSession, body?: object): Promise<{ status: n
   let response: Response;
   try {
     const path = session.space ? `/v1/families/${encodeURIComponent(session.space.id)}/sync` : "/v1/sync";
-    response = await fetch(`${serverUrl(session.server)}${path}`, { method: body ? "POST" : "GET", signal: AbortSignal.timeout(20000),
+    response = await fetch(`${serverUrl(session.server)}${path}`, { cache: "no-store", method: body ? "POST" : "GET", signal: AbortSignal.timeout(20000),
       headers: { Authorization: `Bearer ${session.token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
   } catch { throw new SyncError(0, "Нет связи с сервером. Вы временно работаете офлайн. Изменения сохранены и будут синхронизированы при следующем подключении."); }
   const value = await response.json().catch(() => ({}));

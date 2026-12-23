@@ -48,8 +48,18 @@ test("sync API requires a verified session, validates snapshots and isolates acc
     assert.equal((await fetch(url.replace("/sync", "/families"), { headers: headers("u") })).status, 403);
     assert.equal((await fetch(url, { headers: headers("x") })).status, 401);
     assert.equal((await fetch(url, { headers: headers("u") })).status, 403);
+    const events = url + "-events";
+    assert.equal((await fetch(events)).status, 401);
+    assert.equal((await fetch(events, { headers: headers("u") })).status, 403);
+    const stream = await fetch(events, { headers: headers("a"), signal: AbortSignal.timeout(5000) });
+    assert.equal(stream.headers.get("content-type"), "text/event-stream");
+    const reader = stream.body!.getReader();
+    const read = async () => new TextDecoder().decode((await reader.read()).value);
+    assert.equal(await read(), "data: ready\n\n");
     const valid = initialState();
     assert.equal((await fetch(url, { method: "POST", headers: headers("a"), body: JSON.stringify({ revision: 0, state: valid }) })).status, 200);
+    assert.equal(await read(), "data: changed\n\n");
+    await reader.cancel();
     const invalid = structuredClone(valid); invalid.accounts[0]!.opening = 1.5;
     assert.equal((await fetch(url, { method: "POST", headers: headers("a"), body: JSON.stringify({ revision: 1, state: invalid }) })).status, 400);
     assert.equal((await (await fetch(url, { headers: headers("b") })).json()).snapshot, null);

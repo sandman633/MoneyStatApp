@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { beforeEach, expect, it, vi } from "vitest";
-import { initialState, type State } from "../src/model";
+import { balance, initialState, type State } from "../src/model";
 import { mergeStates } from "../server/src/syncModel";
 import { db, load, profileStore, selectProfile } from "../src/store";
 import { synchronize } from "../src/financialSync";
@@ -75,4 +75,20 @@ it("автоматически повторяет гонку версий, по�
     expect((await store.syncInfo()).meta.revision).toBe(4);
     expect((await store.load()).accounts[0].name).toBe("Поздняя локальная правка");
   } finally { vi.unstubAllGlobals(); }
+});
+
+
+it("расход до поступления допускает минус, итог не зависит от порядка доставки и повторов", () => {
+  const base = initialState(), debit = structuredClone(base), credit = structuredClone(base);
+  const expense = entry(base, "expense-a", 11000);
+  debit.entries.push(expense);
+  credit.entries.push({ ...expense, id: "income-b", kind: "income", amount: 30000,
+    categoryId: base.categories.find(category => category.kind === "income")!.id });
+  expect(balance(debit, debit.accounts[0])).toBe(-11000);
+  for (const [first, second] of [[debit, credit], [credit, debit]]) {
+    const merged = mergeStates(base, first, second);
+    const replay = mergeStates(base, first, merged);
+    expect(replay.entries.map(row => row.id).sort()).toEqual(["expense-a", "income-b"]);
+    expect(balance(replay, replay.accounts[0])).toBe(19000);
+  }
 });

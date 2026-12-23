@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { familyAccessRevokedEvent, type AuthSession } from "./authClient";
 import { profileMutationEvent, profileStore } from "./store";
 import { same } from "../server/src/syncModel";
+import { watchSync } from "./syncEvents";
 import { synchronize, SyncError } from "./financialSync";
 import { validate, type State } from "./model";
 
@@ -39,7 +40,8 @@ export default function FinancialSync({ session, onStatus }: { session: AuthSess
       setConsentNeeded(false); setLast(meta.lastSync ?? "");
       const dirty = !!meta.base && !same(local, meta.base);
       if (dirty) queued.current = true;
-      report(dirty ? "Отправляем новые изменения на сервер…" : "Синхронизировано с сервером.");
+      report(dirty ? "Отправляем новые изменения на сервер…" :
+        queued.current ? "Проверяем обновления с сервера…" : "Синхронизировано с сервером.");
     } catch (error) {
       blocked.current = true;
       if (!mounted.current) return;
@@ -69,14 +71,17 @@ export default function FinancialSync({ session, onStatus }: { session: AuthSess
       if (!blocked.current) report("Изменения сохранены на устройстве. Отправляем на сервер…");
       run();
     };
-    run();
     window.addEventListener("online", run);
     const offline = () => { blocked.current = true; report("Нет связи с сетью. Вы временно работаете офлайн. Изменения будут отправлены при следующем подключении к серверу."); };
     const visible = () => { if (document.visibilityState === "visible") run(); };
     window.addEventListener("offline", offline); window.addEventListener("focus", run); window.addEventListener(profileMutationEvent, changed); document.addEventListener("visibilitychange", visible);
     return () => { mounted.current = false; if (retryTimer.current !== null) { clearTimeout(retryTimer.current); retryTimer.current = null; } window.removeEventListener("online", run); window.removeEventListener("offline", offline); window.removeEventListener("focus", run); window.removeEventListener(profileMutationEvent, changed); document.removeEventListener("visibilitychange", visible); };
   }, [store]);
-  useEffect(() => { void runRef.current(); }, [session.user.emailVerified, session.token]);
+  useEffect(() => {
+    const run = () => { void runRef.current(); };
+    run();
+    if (session.user.emailVerified) return watchSync(session, run);
+  }, [session.user.emailVerified, session.token, session.space?.id, session.server]);
   return <details className="financial-sync">
     <summary>Синхронизация {last ? `· ${new Date(last).toLocaleTimeString("ru-RU")}` : ""}</summary><p>Автоматически после каждого сохранения, при открытии и восстановлении связи. Локальная копия сохраняется всегда.</p>
     <p>{message}</p>{last && <p>Последний успешный обмен: {new Date(last).toLocaleString("ru-RU")}</p>}

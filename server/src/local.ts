@@ -44,6 +44,7 @@ const server = createServer(async (req, res) => {
 });
 server.listen(port, "127.0.0.1", () => console.log(`Local MoneyStat API: http://127.0.0.1:${port}; mail preview: /dev/mailbox`));
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => {
+  handler.closeEvents();
   server.close(() => { void db.close().then(() => process.exit(0)); });
   setTimeout(() => process.exit(1), 5000).unref();
 });

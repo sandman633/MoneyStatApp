@@ -12,7 +12,10 @@ test("два устройства: обмен после записи, офла�
   const login = await (await request.post(`${api}/v1/auth/login`, { data: { email, password } })).json();
   const session = { server: api, token: login.token, user: login.user, expiresAt: Date.now() + 86400000 };
   async function initialize(target: Page) {
-    await target.addInitScript((session) => localStorage.setItem("moneystat.auth.v1", JSON.stringify(session)), session);
+    const credentials = target === page ? session :
+      { ...session, token: (await (await request.post(`${api}/v1/auth/login`, { data: { email, password } })).json()).token };
+    if (target !== page) expect(credentials.token).not.toBe(session.token);
+    await target.addInitScript((session) => localStorage.setItem("moneystat.auth.v1", JSON.stringify(session)), credentials);
     await target.goto("http://127.0.0.1:5173/");
     await expect(target.locator(".account-notice")).toHaveText("Синхронизировано с сервером.");
   }
@@ -36,12 +39,25 @@ test("два устройства: обмен после записи, офла�
     await page.route(`${api}/v1/sync`, (route) => route.abort());
     await sync(page);
     await expect(page.locator(".account-notice")).toContainText("офлайн");
-    await add(page, "Расход", "10");
+    await add(page, "Расход", "110");
     await expect(page.locator(".account-notice")).toContainText("офлайн");
-    await add(second, "Доход", "200");
-    await expect(second.locator(".account-notice")).toHaveText("Синхронизировано с сервером.");
+    // Force the stale-read interleaving: the second POST reaches the server
+    // only after the first client has finished its entire reconnect cycle.
+    let sendSecond!: () => void;
+    const delayed = new Promise<void>(resolve => { sendSecond = resolve; });
+    let secondPending = false;
+    await second.route(`${api}/v1/sync`, async route => {
+      if (route.request().method() === "POST") { secondPending = true; await delayed; }
+      await route.continue();
+    });
+    await add(second, "Доход", "300");
+    await expect.poll(() => secondPending).toBe(true);
     await page.unroute(`${api}/v1/sync`);
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(page.locator(".account-notice")).toHaveText("Синхронизировано с сервером.");
+    await expect(page.locator(".balance-card strong")).toContainText("-10,00");
+    sendSecond();
+    await expect(second.locator(".balance-card strong")).toContainText("290");
     await expect(page.locator(".balance-card strong")).toContainText("290");
     await expect(page.locator(".account-notice")).toHaveText("Синхронизировано с сервером.");
     let release!: () => void;
@@ -61,6 +77,29 @@ test("два устройства: обмен после записи, офла�
     }).toBe(5);
     await expect(page.locator(".account-notice")).toHaveText("Синхронизировано с сервером.");
     await page.unroute(`${api}/v1/sync`);
+    await expect(second.locator(".balance-card strong")).toContainText("302");
+    // A committed response is lost. After restart the local entry must still
+    // exist exactly once and the other open client must see the same balance.
+    let lost = false;
+    await page.route(`${api}/v1/sync`, async route => {
+      if (lost) return route.abort();
+      if (route.request().method() !== "POST") return route.continue();
+      const committed = await route.fetch();
+      expect(committed.status()).toBe(200);
+      lost = true;
+      await route.abort();
+    });
+    await add(page, "Расход", "2");
+    await expect.poll(() => lost).toBe(true);
+    await expect(page.locator(".account-notice")).toContainText("офлайн");
+    await expect(second.locator(".balance-card strong")).toContainText("300");
+    await page.unroute(`${api}/v1/sync`);
+    await page.reload();
+    await expect(page.locator(".account-notice")).toHaveText("Синхронизировано с сервером.");
+    await expect(page.locator(".balance-card strong")).toContainText("300");
+    const result = await (await request.get(`${api}/v1/sync`, { headers: { Authorization: `Bearer ${login.token}` } })).json();
+    expect(result.snapshot.state.entries.map((e: {amount: number}) => e.amount).sort((a: number,b: number) => a-b))
+      .toEqual([200, 500, 700, 10000, 11000, 30000]);
     await page.clock.install();
     let periodicCalls = 0;
     page.on("request", (req) => { if (req.url() === `${api}/v1/sync`) periodicCalls++; });

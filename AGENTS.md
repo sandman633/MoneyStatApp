@@ -23,6 +23,7 @@ src/
   FamilyPanel.tsx         family management, invitations, moves, access archives
   familyClient.ts         family API client
   SyncPanel.tsx           sync triggers, retries, status and backup export
+  syncEvents.ts           foreground change stream and reconnection
   financialSync.ts        snapshot exchange, versions and automatic merge
   App.tsx                 app shell, navigation, overview/accounts/settings, editors
   model.ts                re-export of shared server/src/financialModel.ts
@@ -49,6 +50,7 @@ server/
   src/local.ts            loopback development API and file/mail adapters
   src/index.ts            production PostgreSQL API and legacy Telegram entry
   src/financialModel.ts   shared State v1, money math and validation
+  src/syncEvents.ts       scoped change signals for connected clients
   src/syncModel.ts        snapshot merge and integrity checks
   src/financial-store.ts  personal/family persistence and atomic transactions
   src/familyModel.ts      roles, invitations, account moves and family deletion

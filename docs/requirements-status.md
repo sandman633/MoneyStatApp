@@ -1,6 +1,6 @@
 # Реестр реализации требований
 
-Актуализирован: 07.11.2026. Правила приёмки и значения ID задаёт [системный документ](system-requirements.md). Здесь — навигация по реализации и проверкам, без повторения требований. Наличие теста не означает проверку каждого сценария на реальном устройстве или сервере.
+Синхронизация проверена 24.12.2026. Правила приёмки и значения ID задаёт [системный документ](system-requirements.md). Здесь — навигация по реализации и проверкам, без повторения требований. Наличие теста не означает проверку каждого сценария на реальном устройстве или сервере.
 
 Статусы: **реализовано** — подключено к приложению/API; **MVP** — работает отдельный прежний протокол; **план** — код следующего этапа не подключён. Результаты запусков и ограничения указаны отдельно от статуса кода.
 
@@ -19,7 +19,7 @@
 | FAMILY-03 | Реализовано | [FamilyPanel](../src/FamilyPanel.tsx), [familyModel](../server/src/familyModel.ts) | [families unit](../server/test/families.test.ts), [families UI/API](../tests/e2e/families.spec.ts) |
 | FAMILY-04 | Реализовано | [familyModel](../server/src/familyModel.ts), [financial store](../server/src/financial-store.ts) | [atomic moves](../server/test/families.test.ts), [families UI/API](../tests/e2e/families.spec.ts) |
 | FAMILY-05 | Реализовано | [SyncPanel](../src/SyncPanel.tsx), [AccountApp](../src/AccountApp.tsx), [FamilyPanel](../src/FamilyPanel.tsx) | [revocation and local archive](../tests/e2e/families.spec.ts) |
-| SYNC-01 | Реализовано | [SyncPanel](../src/SyncPanel.tsx), [mutation events](../src/store.ts) | [save/offline/in-flight/no idle polling](../tests/e2e/financial-sync.spec.ts) |
+| SYNC-01 | Реализовано | [SyncPanel](../src/SyncPanel.tsx), [сохранение](../src/store.ts), [клиент уведомлений](../src/syncEvents.ts), [канал API](../server/src/syncEvents.ts) | [два сеанса, отложенная запись, минус, потеря ответа, перезапуск, простой](../tests/e2e/financial-sync.spec.ts) |
 | SYNC-02 | Реализовано | [syncModel](../server/src/syncModel.ts), [financialSync](../src/financialSync.ts) | [merge/version races](../tests/financialSync.test.ts), [server sync](../server/test/financial-sync.test.ts) |
 | SYNC-03 | Реализовано | [store](../src/store.ts), [financial store](../server/src/financial-store.ts) | [backups/in-flight changes](../tests/financialSync.test.ts), [restart/versions](../server/test/financial-sync.test.ts) |
 

@@ -27,10 +27,31 @@ jobs:
       - run: npm test
       - run: bash scripts/ios-build.sh
         env:
-          VITE_API_URL: ${{ inputs.api_url }}
+          VITE_API_URL: ${{ inputs.api_url || vars.MONEYSTAT_API_URL }}
       - uses: actions/upload-artifact@v4
         with:
           name: MoneyStat-iPhone-unsigned
           path: release/*-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          VITE_API_URL: ${{ inputs.api_url || vars.MONEYSTAT_API_URL }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoneyStat-Windows
+          path: release/*.exe
           if-no-files-found: error
           retention-days: 14
