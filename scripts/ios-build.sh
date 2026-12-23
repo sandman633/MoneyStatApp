@@ -1,15 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ -z "${VITE_API_URL:-}" ]]; then
-  npm run build -- --mode ios-preview
-  grep -q "connect-src 'none'" dist/index.html
-  name=MoneyStat-preview
-else
+if [[ -n "${VITE_API_URL:-}" ]]; then
   node -e 'const u=new URL(process.env.VITE_API_URL); if (u.protocol!=="https:" || u.username || u.password || u.search || u.hash || u.pathname!=="/") throw Error("Expected an HTTPS API origin")'
-  npm run build
-  name=MoneyStat
 fi
+npm run build
+name=MoneyStat
 if [[ -d ios/App ]]; then
   npx --no-install cap sync ios
 else

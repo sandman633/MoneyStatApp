@@ -1,3 +1,5 @@
+import { rememberDevice, usesDevice } from "./deviceProfile";
+import DeviceTransfer from "./DeviceTransfer";
 import Appearance from "./Appearance";
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { Leaf, LogOut, Mail, RefreshCw } from "lucide-react";
@@ -10,6 +12,7 @@ import type { FamilySummary } from "../server/src/familyTypes";
 
 export default function AccountApp() {
   const [session, setSession] = useState(readSession);
+  const [local, setLocal] = useState(usesDevice);
   const [reauth, setReauth] = useState(false);
   const [status, setStatus] = useState("");
   const [spaceNotice, setSpaceNotice] = useState("");
@@ -70,7 +73,7 @@ export default function AccountApp() {
 
   async function acceptSession(value: AuthSession) {
     // Persist before mounting App; passwords are never stored in the UI.
-    saveSession(value); setLegacy(null); setStatus(""); setSession(value); setReauth(false);
+    saveSession(value); rememberDevice(false); setLocal(false); setLegacy(null); setStatus(""); setSession(value); setReauth(false);
   }
   async function logout() {
     if (!session || busy) return;
@@ -92,7 +95,15 @@ export default function AccountApp() {
     if (space) updated.space = space; else delete updated.space;
     saveSession(updated); setSession(updated); setLegacy(null); setSpaceNotice(reason); setError("");
   }
-  if (!session || reauth) return <AuthForm initialServer={session?.server ?? defaultServer} onLogin={acceptSession} onBack={session ? () => setReauth(false) : undefined} />;
+  if (!session && local) return <App key="device" accountPanel={
+    <section className="panel account-panel">
+      <h2>На этом устройстве</h2>
+      <p>Без регистрации и сетевого обмена. Экспортируйте JSON для резервной копии.</p>
+      <p className="help">Для переноса войдите или создайте аккаунт, подтвердите почту и откройте «Настройки → Данные с этого устройства». Без подтверждения база останется здесь.</p>
+      <button className="primary" onClick={() => { rememberDevice(false); setLocal(false); }}>Войти или создать аккаунт</button>
+    </section>
+  } />;
+  if (!session || reauth) return <AuthForm onLocal={session ? undefined : () => { rememberDevice(true); setLocal(true); }} initialServer={session?.server ?? defaultServer} onLogin={acceptSession} onBack={session ? () => setReauth(false) : undefined} />;
   if (!ready || openedProfile !== profileId(session) || legacy) return <main className="auth-shell"><section className="auth-card">
     <Leaf aria-hidden="true" /><h1>{legacy ? "На устройстве есть прежняя база" : "Открываем профиль…"}</h1>
     {legacy && <><p>Счетов: {legacy.accounts}. Операций: {legacy.entries}. Привязать их к {session.user.email}?</p><p>После подтверждения вся база будет загружена на {session.server}. Локальная копия сохранится. Для отправки требуется подтверждённая почта; если связи нет, загрузка продолжится при подключении.</p>
@@ -118,11 +129,11 @@ export default function AccountApp() {
     </div>
     {status && <p className="account-status">{status}</p>}{error && <p role="alert">{error}</p>}
     <p className="help">При выходе локальные записи сохранятся для следующего входа в этот аккаунт. На общем устройстве используйте отдельный профиль ОС.</p>
-  </section><Suspense fallback={<section className="panel">Загружаем настройки семьи…</section>}><FamilyPanel session={session} onSpace={changeSpace} /></Suspense></>;
+  </section>{!session.space && <DeviceTransfer session={session} />}<Suspense fallback={<section className="panel">Загружаем настройки семьи…</section>}><FamilyPanel session={session} onSpace={changeSpace} /></Suspense></>;
   return <App key={profileId(session)} accountPanel={accountPanel} spaceNotice={spaceNotice} syncSession={session} emailVerified={session.user.emailVerified} accountNotice={status || (!session.user.emailVerified ? "Почта не подтверждена. Локальная работа доступна." : "")} />;
 }
 
-function AuthForm({ initialServer, onLogin, onBack }: { initialServer: string; onLogin: (session: AuthSession) => Promise<void>; onBack?: () => void }) {
+function AuthForm({ initialServer, onLogin, onBack, onLocal }: { onLocal?: () => void; initialServer: string; onLogin: (session: AuthSession) => Promise<void>; onBack?: () => void }) {
   const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
   const [server, setServer] = useState(initialServer);
   const [email, setEmail] = useState("");
@@ -144,7 +155,7 @@ function AuthForm({ initialServer, onLogin, onBack }: { initialServer: string; o
       if (mode === "register") {
         const result = await authRequest(base, "register", { email, password, displayName: name });
         setMode("login"); setPassword(""); setConfirm("");
-        setNotice(`${result.message} Для локальной работы войдите в аккаунт — подтверждать почту сразу не обязательно.`);
+        setNotice(`${result.message} Войдите в аккаунт. Для переноса данных подтвердите почту.`);
       } else if (mode === "forgot") {
         const result = await authRequest(base, "forgot-password", { email });
         setNotice(String(result.message));
@@ -158,7 +169,12 @@ function AuthForm({ initialServer, onLogin, onBack }: { initialServer: string; o
   }
   return <main className="auth-shell"><section className="auth-card">
     <div className="auth-brand"><Leaf aria-hidden="true" />MoneyStat</div><h1>{title}</h1>
-    <p className="help">Один аккаунт для приложения и будущего подключения семьи. После первого входа можно работать без сети.</p>
+    {onLocal && mode === "login" && <div className="device-choice">
+      <button disabled={busy} onClick={() => {
+        try { onLocal(); } catch { setError("Разрешите хранение данных на устройстве."); }
+      }}>Продолжить без регистрации</button>
+      <p className="help">Данные останутся на этом устройстве. Позже их можно перенести в аккаунт.</p>
+    </div>}
     <form onSubmit={(event) => void submit(event)}>
       <fieldset disabled={busy}>
         {mode === "register" && <label>Ваше имя<input autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} maxLength={80} required /></label>}

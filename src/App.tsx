@@ -1,3 +1,4 @@
+import { deviceKey } from "./deviceProfile";
 import Appearance from "./Appearance";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
@@ -65,7 +66,7 @@ function Symbol({ category }: { category?: Category }) {
 }
 type Modal = Kind | "account" | "category" | null;
 export default function App({ accountPanel, accountNotice, spaceNotice, emailVerified = false, syncSession }: { accountPanel?: ReactNode; accountNotice?: string; spaceNotice?: string; emailVerified?: boolean; syncSession?: AuthSession }) {
-  const [{ load, change, restore, access, key: profileKey }] = useState(() => profileStore(syncSession?.user.id));
+  const [{ load, change, restore, access, key: profileKey }] = useState(() => syncSession ? profileStore(syncSession.user.id) : profileStore(undefined, deviceKey));
   const [permissions, setPermissions] = useState<{ revision: number; authors: Record<string, string>; owners: Record<string, string> }>({ revision: 0, authors: {}, owners: {} });
   const [editingEntry, setEditingEntry] = useState<Entry | null>(null);
   const familyMember = syncSession?.space?.role === "member";
@@ -301,7 +302,7 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
           })}
         </nav>
         <div className="sidebar-bottom">
-          <span className="offline-dot" /> Локальная копия и автообмен
+          <span className="offline-dot" /> {syncSession ? "Локальная копия и автообмен" : "На этом устройстве"}
           <p>Ваши деньги. Ваша ясность.</p>
         </div>
       </aside>
@@ -329,10 +330,10 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
             </p>
           </div>
           <span className="local-badge">
-            <span className="offline-dot" /> Автообмен
+            <span className="offline-dot" /> {syncSession ? "Автообмен" : "Без аккаунта"}
           </span>
         </header>
-        <p className="space-label">{syncSession?.space ? `Семья: ${syncSession.space.name} · ${familyMember ? "участник" : "глава"}` : "Личные счета"}{!spaceReady && " · ожидается первая загрузка"}</p>
+        <p className="space-label">{syncSession?.space ? `Семья: ${syncSession.space.name} · ${familyMember ? "участник" : "глава"}` : syncSession ? "Личные счета" : "На этом устройстве · без синхронизации"}{!spaceReady && " · ожидается первая загрузка"}</p>
         {spaceNotice && <p className="account-notice sync-warning" role="note">{spaceNotice}</p>}
         {(syncStatus || accountNotice) && <p className={`account-notice${/офлайн|Нужен повторный|Подтвердите|не могут|не выполнен/.test(syncStatus) ? " sync-warning" : ""}`} role="note" aria-live="polite">{syncStatus || accountNotice}</p>}
         {syncSession && <FinancialSync session={syncSession} onStatus={setSyncStatus} />}
@@ -847,8 +848,8 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
                 </label>
               </div>
               <p className="help">
-                Локальная копия сохраняется всегда. После разрешения загрузки
-                каждое сохранение запускает синхронизацию с сервером.
+                {syncSession ? "После разрешения загрузки каждое сохранение запускает синхронизацию с сервером." :
+                  "Данные хранятся только на этом устройстве. Сохраните JSON-копию перед удалением приложения или очисткой данных."}
               </p>
             </section>
             {canManage && <HistoryImport backup={backup} replace={async (value) => {

@@ -8,6 +8,7 @@
 
 | ID | Статус | Основной код | Автоматические проверки |
 | --- | --- | --- | --- |
+| LOCAL-01 | Реализовано | [профиль](../src/deviceProfile.ts), [перенос](../src/DeviceTransfer.tsx) | [проверки целостности](../tests/deviceProfile.test.ts), [локальный режим](../tests/e2e/offline.spec.ts). Проверка на устройствах отдельно. |
 | AUTH-01 | Реализовано | [AccountApp](../src/AccountApp.tsx), [auth](../server/src/auth.ts), [passwords](../server/src/auth-security.ts) | [auth unit](../server/test/auth.test.ts), [auth UI](../tests/e2e/auth.spec.ts) |
 | AUTH-02 | Реализовано; реальная почта не проверена | [mail](../server/src/auth-mail.ts), [email pages](../server/src/auth-page.ts) | [auth HTTP](../server/test/auth-http.test.ts), [auth unit](../server/test/auth.test.ts) |
 | AUTH-03 | Реализовано | [AccountApp](../src/AccountApp.tsx), [authClient](../src/authClient.ts) | [auth UI](../tests/e2e/auth.spec.ts) |

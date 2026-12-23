@@ -37,3 +37,7 @@
   .entry-actions { position: absolute; right: 0; top: 10px; flex-direction: column; }
   .entry .entry-actions .delete { position: static; padding: 6px; }
 }
+
+.device-choice { margin: 18px 0; padding: 16px; background: var(--tint); border-radius: 14px; }
+.device-choice button { width: 100%; color: var(--accent); font-weight: 650; }
+.device-choice .help { margin: 10px 0 0; line-height: 1.5; }

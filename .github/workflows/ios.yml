@@ -3,12 +3,12 @@ on:
   workflow_dispatch:
     inputs:
       api_url:
-        description: "HTTPS API origin (leave empty for offline preview)"
+        description: "HTTPS API origin (leave empty for local mode)"
         required: false
         type: string
   push:
     branches: [ios/iphone-build]
-    paths: ['.github/workflows/ios.yml', 'scripts/ios-build.sh', 'src/iosPreview.tsx']
+    paths: ['.github/workflows/ios.yml', 'scripts/ios-build.sh', 'src/AccountApp.tsx', 'src/deviceProfile.ts', 'src/DeviceTransfer.tsx']
 permissions:
   contents: read
 jobs:
