@@ -51,7 +51,8 @@ server/
   src/index.ts            production PostgreSQL API and legacy Telegram entry
   src/financialModel.ts   shared State v1, money math and validation
   src/syncEvents.ts       scoped change signals for connected clients
-  src/syncModel.ts        snapshot merge and integrity checks
+  src/syncModel.ts        snapshot, monthly cursor merge and integrity checks
+  src/monthlyRules.ts     shared monthly schedule contract and validation
   src/financial-store.ts  personal/family persistence and atomic transactions
   src/familyModel.ts      roles, invitations, account moves and family deletion
   test/                   server tests; PostgreSQL integration is optional

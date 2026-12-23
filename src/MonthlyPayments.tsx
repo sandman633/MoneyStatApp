@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CalendarClock, Plus } from "lucide-react";
 import { id, money, today, type Kind, type State } from "./model";
 import { dueDate, nextMonth, problem, type MonthlyRule, type ScheduleAction } from "./recurring";
-import { runMonthly } from "./store";
+import { profileChangedEvent, runMonthly } from "./store";
 import "./monthly.css";
 
 const kinds = { transfer: "Перевод", expense: "Расход", income: "Доход" };
@@ -55,11 +55,16 @@ export default function MonthlyPayments({ state, profile, actor, visible, onNoti
       timer = window.setTimeout(check, midnight.getTime() - Date.now());
     };
     check();
+    const updated = (event: Event) => {
+      if ((event as CustomEvent).detail === profile && !saving.current) check();
+    };
+    window.addEventListener(profileChangedEvent, updated);
     window.addEventListener("focus", check);
     document.addEventListener("visibilitychange", check);
     return () => {
       alive.current = false;
       clearTimeout(timer);
+      window.removeEventListener(profileChangedEvent, updated);
       window.removeEventListener("focus", check);
       document.removeEventListener("visibilitychange", check);
     };
@@ -72,7 +77,7 @@ export default function MonthlyPayments({ state, profile, actor, visible, onNoti
       <h2><CalendarClock size={20} />Автоплатежи</h2>
       {!editing && <button disabled={busy} onClick={() => { setEditing("new"); setError(""); }}><Plus size={16}/> Новый автоплатёж</button>}
     </div>
-    <p className="help">Ежемесячные записи в MoneyStat. Деньги в банке не перемещаются. Правила действуют в этом профиле на этом устройстве.</p>
+    <p className="help">Ежемесячные записи в MoneyStat. Деньги в банке не перемещаются. {actor ? "Расписание синхронизируется в этом пространстве. Создайте правило один раз на любом устройстве." : "Правила хранятся на этом устройстве."}</p>
     {editing && <Editor key={editing === "new" ? "new" : editing.id} state={state} previous={editing === "new" ? undefined : editing}
       busy={busy} cancel={() => { setEditing(undefined); setError(""); }} save={rule => void run({ type: "save", rule, previous: editing === "new" ? undefined : editing })} />}
     {error && <p className="auth-error" role="alert">{error}</p>}

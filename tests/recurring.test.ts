@@ -1,3 +1,5 @@
+import { checkedRules, withRules } from "../server/src/monthlyRules";
+import { mergeStates } from "../server/src/syncModel";
 import "fake-indexeddb/auto";
 import { beforeEach, expect, it } from "vitest";
 import { initialState, totals, validate, balance } from "../src/model";
@@ -88,4 +90,44 @@ it("ограничение баланса одной копилки не бло�
   expect(blocked.nextMonth).toBe("2026-12");
   expect(s.entries.map(e => e.kind)).toEqual(["income"]);
   validate(s);
+});
+
+it("устаревший запуск не восстанавливает удалённую запись и не меняет исправленную", async () => {
+  const base = withRules(await store.load(), [rule]);
+  const offline = structuredClone(base);
+  postMonthly(offline, offline.monthlyRules!, "2026-12-06");
+  const remote = structuredClone(offline);
+  remote.entries[0].note = "Исправлено";
+  expect(mergeStates(base, offline, remote).entries).toEqual(remote.entries);
+  remote.entries = [];
+  expect(mergeStates(base, offline, remote).entries).toHaveLength(0);
+  expect(mergeStates(base, offline, withRules(base))).toEqual(withRules(base));
+  const paused = withRules(base, [{ ...rule, paused: true }]);
+  expect(mergeStates(base, offline, paused)).toEqual(paused);
+  const updated = withRules(base, [{ ...rule, amount: 10, received: 10 }]);
+  expect(mergeStates(base, offline, updated)).toEqual(updated);
+});
+
+it("разные правила с одинаковыми суммами независимы, повторные запуски не удваивают перевод", async () => {
+  const base = withRules(await store.load(), [rule, { ...rule, id: "another" }]);
+  const phone = structuredClone(base), desktop = structuredClone(base);
+  postMonthly(phone, phone.monthlyRules!, "2027-02-06");
+  postMonthly(desktop, desktop.monthlyRules!, "2027-01-06");
+  for (const [left, right] of [[phone, desktop], [desktop, phone]]) {
+    const merged = mergeStates(base, left, right);
+    expect(merged.entries).toHaveLength(6);
+    expect(balance(merged, merged.accounts[1])).toBe(6 * rule.received!);
+    expect(merged.monthlyRules!.map(r => r.nextMonth)).toEqual(["2027-03", "2027-03"]);
+    expect(postMonthly(merged, merged.monthlyRules!, "2027-02-06").added).toHaveLength(0);
+  }
+});
+
+it("изменение расписания во время обмена сохраняется отдельно от State v1", async () => {
+  const sent = (await store.syncInfo()).local;
+  await runMonthly(key, undefined, "2026-12-01", { type: "save", rule });
+  await store.acceptSnapshot(sent, { state: sent, revision: 1, updatedAt: new Date().toISOString() });
+  expect((await store.syncInfo()).local.monthlyRules).toEqual([rule]);
+  expect(await store.load()).not.toHaveProperty("monthlyRules");
+  expect(() => checkedRules([rule, rule])).toThrow();
+  expect(() => checkedRules([{ ...rule, day: 0 }])).toThrow();
 });

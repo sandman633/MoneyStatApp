@@ -1,6 +1,6 @@
 import { profileId, type AuthSession } from "./authClient";
 import { validate, type State } from "./model";
-import { db, profileMutationEvent, profileChangedEvent, type SyncMeta } from "./store";
+import { db, syncState, profileMutationEvent, profileChangedEvent, type SyncMeta } from "./store";
 import { same } from "../server/src/syncModel";
 
 // Separate from both the old unscoped "state" and every signed-in profile.
@@ -68,7 +68,7 @@ async function readPair(key: string) {
   const target = (await db.data.get(key))?.value;
   const meta: SyncMeta | null = JSON.parse((await db.meta.get("sync:" + key))?.value ?? "null");
   if (!source) throw Error("Локальная база не найдена.");
-  if (!target || !meta?.consent || !meta.base || !same(meta.base, target))
+  if (!target || !meta?.consent || !meta.base || !same(meta.base, await syncState(key, target)))
     throw Error("Сначала завершите синхронизацию личных счетов.");
   return { source, target, meta };
 }

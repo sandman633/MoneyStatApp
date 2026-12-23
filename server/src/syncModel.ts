@@ -1,4 +1,5 @@
-import { validate, type State } from "./financialModel.js";
+import { withRules, type MonthlyRule, type SyncState as State } from "./monthlyRules.js";
+import { validate } from "./financialModel.js";
 
 export interface Snapshot { revision: number; state: State; updatedAt: string; entryAuthors?: Record<string, string>; accountOwners?: Record<string, string> }
 export function canonical(value: unknown): string {
@@ -31,10 +32,49 @@ export function mergeStates(base: State, local: State, remote: State): State {
     const value = choose(base.rates[code], local.rates[code], remote.rates[code]);
     if (value !== undefined) rates[code] = value;
   }
+  const byId = (state: State) => new Map((state.monthlyRules ?? []).map(r => [r.id, r]));
+  const original = byId(base), pending = byId(local), accepted = byId(remote);
+  const rules: MonthlyRule[] = [];
+  const stale = new Set<string>();
+  const settings = ({ postedThrough, nextMonth, ...rest }: MonthlyRule) => rest;
+  const edited = (old: MonthlyRule, rule: MonthlyRule) =>
+    !same(settings(old), settings(rule)) || (old.postedThrough === rule.postedThrough && old.nextMonth !== rule.nextMonth);
+  for (const id of new Set([...accepted.keys(), ...pending.keys()])) {
+    const old = original.get(id), left = pending.get(id), right = accepted.get(id);
+    // A background cursor advance cannot undo a deletion or a settings change.
+    if (old && (!left || !right)) continue;
+    if (!left || !right) { rules.push((left ?? right)!); continue; }
+    if (same(old, left)) { rules.push(right); continue; }
+    if (same(old, right)) { rules.push(left); continue; }
+    // A client ran yesterday's settings offline. Re-evaluate the authoritative
+    // rule after commit rather than publishing a payment from a paused schedule.
+    if (old && edited(old, right) && !edited(old, left)) {
+      stale.add(id);
+      rules.push(right);
+      continue;
+    }
+    const selected = old && edited(old, left) ? left : right;
+    const through = [left.postedThrough, right.postedThrough].sort().filter(Boolean).pop();
+    const nextMonth = through && selected.nextMonth <= through
+      ? (left.postedThrough === through ? left.nextMonth : right.nextMonth) : selected.nextMonth;
+    rules.push({ ...selected, nextMonth, ...(through ? { postedThrough: through } : {}) });
+  }
+  const known = new Set(base.entries.map(e => e.id));
+  const remoteIds = new Set(remote.entries.map(e => e.id));
+  const entries = local.entries.filter(e => {
+    if (known.has(e.id)) return true;
+    const marker = /^monthly:([\w-]+):(\d{4}-\d{2})$/.exec(e.id);
+    if (!marker) return true;
+    const id = marker[1]!, month = marker[2]!, right = accepted.get(id);
+    // A late offline run must not overwrite an already edited posting or revive
+    // a deleted one. Removing the local candidate lets collection take the remote.
+    if (stale.has(id) || remoteIds.has(e.id) || (right?.postedThrough && right.postedThrough >= month)) return false;
+    return !original.has(id) || !!right;
+  });
   const merged: State = { version: 1,
     accounts: collection(base.accounts, local.accounts, remote.accounts),
     categories: collection(base.categories, local.categories, remote.categories),
-    entries: collection(base.entries, local.entries, remote.entries), rates };
+    entries: collection(base.entries, entries, remote.entries), rates };
   try { validate(merged); } catch { throw new SyncIntegrityError(); }
-  return merged;
+  return withRules(merged, rules);
 }

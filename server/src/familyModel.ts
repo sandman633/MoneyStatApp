@@ -3,6 +3,7 @@ import { AuthError } from "./auth-security.js";
 import type { AuthUser } from "./auth-store.js";
 import type { FamilyMember, FamilySummary } from "./familyTypes.js";
 import { initialState, validate, type State } from "./financialModel.js";
+import { checkedRules, withRules } from "./monthlyRules.js";
 import { same, type Snapshot } from "./syncModel.js";
 import { randomToken, sha256 } from "./security.js";
 
@@ -29,7 +30,13 @@ export function executeFamily(book: FamilyBook, user: AuthUser, command: FamilyC
   const membership = book.members.find((item) => item.familyId === command.familyId && item.userId === user.id);
   const summary = (item: Family): FamilySummary => ({ id: item.id, name: item.name, ownerId: item.ownerId,
     role: item.ownerId === user.id ? "owner" : "member", members: book.members.filter((member) => member.familyId === item.id) });
-  const result = (value: Record<string, unknown>) => ({ body: value, personal });
+  const result = (value: Record<string, unknown>) => {
+    if (value.snapshot && family && family.ownerId !== user.id) {
+      const current = value.snapshot as Snapshot;
+      return { body: { ...value, snapshot: { ...current, state: withRules(current.state) } }, personal };
+    }
+    return { body: value, personal };
+  };
   const requireFamily = (owner = false): Family => {
     if (!family || !membership) throw new AuthError(403, "Доступ к семье прекращён. Локальные записи сохранены.", "family_access_revoked");
     if (owner && family.ownerId !== user.id) throw denied();
@@ -86,7 +93,15 @@ export function executeFamily(book: FamilyBook, user: AuthUser, command: FamilyC
     const target = requireFamily();
     const current = target.snapshot;
     if (body.revision !== current.revision) return result({ conflict: true, snapshot: current });
-    const next = structuredClone(body.state) as State;
+    if (target.ownerId !== user.id && body.monthlyRules !== undefined &&
+        !same(body.monthlyRules, current.state.monthlyRules ?? [])) throw denied();
+    let rules = current.state.monthlyRules;
+    if (body.monthlyRules !== undefined) {
+      try { rules = checkedRules(body.monthlyRules); }
+      catch { throw new AuthError(400, "Некорректное семейное расписание."); }
+    }
+    if (!body.state || typeof body.state !== "object") throw new AuthError(400, "Нет данных семьи.");
+    const next = withRules(structuredClone(body.state) as State, structuredClone(rules));
     try { validate(next); } catch { throw new AuthError(400, "Семейная база не прошла проверку."); }
     // Concurrent creation of an identically named category reuses the server ID.
     const knownIds = new Set(current.state.categories.map((item) => item.id));
@@ -98,6 +113,8 @@ export function executeFamily(book: FamilyBook, user: AuthUser, command: FamilyC
       categoryNames.set(key, category.id); return true;
     });
     for (const entry of next.entries) if (entry.categoryId && replacements.has(entry.categoryId)) entry.categoryId = replacements.get(entry.categoryId)!;
+    for (const rule of next.monthlyRules ?? []) if (rule.categoryId && replacements.has(rule.categoryId))
+      rule.categoryId = replacements.get(rule.categoryId)!;
     validate(next);
     const authors: Record<string, string> = Object.assign(Object.create(null), current.entryAuthors);
     const before = new Map(current.state.entries.map((item) => [item.id, item]));
@@ -108,6 +125,7 @@ export function executeFamily(book: FamilyBook, user: AuthUser, command: FamilyC
       for (const id of new Set([...before.keys(), ...after.keys()])) {
         const old = before.get(id), changed = after.get(id);
         if (same(old, changed)) continue;
+        if (!old && (id.startsWith("monthly:") || changed?.externalId?.startsWith("monthly:"))) throw denied();
         if ((old && (authors[id] ?? target.ownerId) !== user.id) || (!old && authors[id] && authors[id] !== user.id) || old?.kind === "transfer" || changed?.kind === "transfer") throw denied();
       }
     }

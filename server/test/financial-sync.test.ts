@@ -64,6 +64,20 @@ test("sync API requires a verified session, validates snapshots and isolates acc
     assert.equal((await fetch(url, { method: "POST", headers: headers("a"), body: JSON.stringify({ revision: 1, state: invalid }) })).status, 400);
     assert.equal((await (await fetch(url, { headers: headers("b") })).json()).snapshot, null);
     assert.equal((await (await fetch(url, { headers: headers("a") })).json()).snapshot.revision, 1);
+    const rule = { id: "one", accountId: valid.accounts[0]!.id, currency: "RUB", kind: "income",
+      categoryId: valid.categories.find(c => c.kind === "income")!.id, day: 15, amount: 100,
+      nextMonth: "2027-01", paused: false, note: "" };
+    const write = (revision: number, monthlyRules?: unknown[]) => fetch(url, {
+      method: "POST", headers: headers("a"), body: JSON.stringify({ revision, state: valid, monthlyRules }),
+    });
+    assert.equal((await write(1, [rule, rule])).status, 400);
+    assert.equal((await write(1, [rule])).status, 200);
+    valid.accounts[0]!.name = "Старый клиент";
+    const legacy = (await (await write(2)).json()).snapshot;
+    assert.deepEqual(legacy.monthlyRules, [rule]);
+    assert.equal(legacy.state.monthlyRules, undefined);
+    assert.equal((await write(2, [])).status, 409);
+    assert.deepEqual((await (await write(3, [])).json()).snapshot.monthlyRules, []);
   } finally {
     server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(directory, { recursive: true, force: true });

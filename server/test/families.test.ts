@@ -33,6 +33,15 @@ test("families: ownership, separate memberships, invitations and authoritative e
     let snapshot = (await store.family(owner, { action: "read", familyId: id })).snapshot as Snapshot;
     const ownerState = structuredClone(snapshot.state); ownerState.entries.push(record(ownerState, "owner-entry"));
     snapshot = (await store.family(owner, { action: "write", familyId: id, body: { revision: snapshot.revision, state: ownerState } })).snapshot as Snapshot;
+    const schedule = [{ ...record(snapshot.state, "scheduled"), currency: "RUB", day: 15, nextMonth: "2027-01", paused: false }];
+    snapshot = (await store.family(owner, { action: "write", familyId: id, body: {
+      revision: snapshot.revision, state: ownerState, monthlyRules: schedule,
+    } })).snapshot as Snapshot;
+    const visible = (await store.family(member, { action: "read", familyId: id })).snapshot as Snapshot;
+    assert.equal(visible.state.monthlyRules, undefined);
+    await assert.rejects(store.family(member, { action: "write", familyId: id, body: {
+      revision: visible.revision, state: visible.state, monthlyRules: [],
+    } }), /Доступ/);
     const forged = structuredClone(snapshot.state); forged.accounts[0]!.name = "Взлом";
     await assert.rejects(store.family(member, { action: "write", familyId: id, body: { revision: snapshot.revision, state: forged } }), /Доступ/);
     const edited = structuredClone(snapshot.state); edited.entries[0]!.amount = 999;
@@ -40,6 +49,7 @@ test("families: ownership, separate memberships, invitations and authoritative e
     const own = structuredClone(snapshot.state); own.entries.push({ ...record(own, "member-entry"), authorId: owner.id } as any);
     snapshot = (await store.family(member, { action: "write", familyId: id, body: { revision: snapshot.revision, state: own, entryAuthors: { "member-entry": owner.id } } })).snapshot as Snapshot;
     assert.equal(snapshot.entryAuthors?.["member-entry"], member.id);
+    assert.deepEqual(((await store.family(owner, { action: "read", familyId: id })).snapshot as Snapshot).state.monthlyRules, schedule);
     const ownChanged = structuredClone(snapshot.state); ownChanged.entries.find((item) => item.id === "member-entry")!.amount = 500;
     snapshot = (await store.family(member, { action: "write", familyId: id, body: { revision: snapshot.revision, state: ownChanged } })).snapshot as Snapshot;
     const newCategory = structuredClone(snapshot.state); newCategory.categories.push({ id: randomUUID(), name: "Новая", kind: "income", icon: "other", color: "#abcdef" });

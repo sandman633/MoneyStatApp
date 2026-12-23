@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { State } from "./financialModel.js";
+import { withRules, type SyncState as State } from "./monthlyRules.js";
 import { same, type Snapshot } from "./syncModel.js";
 import type { AuthUser } from "./auth-store.js";
 import { emptyFamilyBook, executeFamily, type FamilyBook, type FamilyCommand } from "./familyModel.js";
@@ -33,6 +33,7 @@ export class PostgresFinancialStore implements FinancialStore {
       await client.query("SELECT id FROM app_users WHERE id=$1 FOR UPDATE", [userId]);
       const row = await client.query<FinancialRow>("SELECT revision,state,updated_at,entry_authors FROM financial_states WHERE user_id=$1", [userId]);
       const current = fromRow(row.rows[0]);
+      state = withRules(state, state.monthlyRules ?? current?.state.monthlyRules);
       if (current && same(current.state, state)) { await client.query("COMMIT"); return { conflict: false, snapshot: current }; }
       if ((current?.revision ?? 0) !== revision) { await client.query("COMMIT"); return { conflict: true, snapshot: current }; }
       const entryAuthors = authorsFor(state, current, userId);
@@ -81,6 +82,7 @@ export class LocalFinancialStore implements FinancialStore {
   async write(userId: string, revision: number, state: State): Promise<WriteResult> {
     const operation = this.queue.then(async () => {
       const current = this.rows[userId] ?? null;
+      state = withRules(state, state.monthlyRules ?? current?.state.monthlyRules);
       if (current && same(current.state, state)) return { conflict: false, snapshot: structuredClone(current) };
       if ((current?.revision ?? 0) !== revision) return { conflict: true, snapshot: structuredClone(current) };
       const snapshot = { revision: revision + 1, state: structuredClone(state), updatedAt: new Date().toISOString(), entryAuthors: authorsFor(state, current, userId) };

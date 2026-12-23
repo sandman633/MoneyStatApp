@@ -1,12 +1,13 @@
 import { serverUrl, type AuthSession } from "./authClient";
 import { profileStore } from "./store";
 import { mergeStates, same, type Snapshot } from "../server/src/syncModel";
-import { validate, type State } from "./model";
+import { checkedRules, withRules } from "../server/src/monthlyRules";
+import { validate } from "./model";
 
 export class SyncError extends Error {
   constructor(readonly status: number, message: string, readonly code?: string) { super(message); }
 }
-async function request(session: AuthSession, body?: object): Promise<{ status: number; snapshot: Snapshot | null }> {
+async function request(session: AuthSession, body?: object): Promise<{ status: number; snapshot: Snapshot | null; schedulesSupported: boolean }> {
   let response: Response;
   try {
     const path = session.space ? `/v1/families/${encodeURIComponent(session.space.id)}/sync` : "/v1/sync";
@@ -25,15 +26,18 @@ async function request(session: AuthSession, body?: object): Promise<{ status: n
   if (snapshot !== null) {
     if (!snapshot || !Number.isSafeInteger(snapshot.revision) || snapshot.revision < 1 || typeof snapshot.updatedAt !== "string") throw new SyncError(500, "Некорректный ответ сервера. Локальные данные сохранены.");
     validate(snapshot.state);
+    snapshot.state = withRules(snapshot.state, checkedRules(snapshot.monthlyRules === undefined ? [] : snapshot.monthlyRules));
   }
-  return { status: response.status, snapshot };
+  return { status: response.status, snapshot, schedulesSupported: Array.isArray(snapshot?.monthlyRules) };
 }
 
 export async function synchronize(session: AuthSession, store: ReturnType<typeof profileStore>): Promise<void> {
   for (let attempt = 0; attempt < 4; attempt++) {
     const { local, meta } = await store.syncInfo();
-    const remote = (await request(session)).snapshot;
+    const { snapshot: remote, schedulesSupported } = await request(session);
     if (!meta.consent) throw new SyncError(428, "Подтвердите загрузку прежней базы в аккаунт. После подтверждения обмен будет автоматическим.");
+    if (remote && !schedulesSupported && (local.monthlyRules || meta.base?.monthlyRules))
+      throw new SyncError(422, "Обновите сервер MoneyStat для синхронизации автоплатежей. Данные сохранены локально.");
     let next = local;
     let replace = false;
     if (remote) {
@@ -42,9 +46,12 @@ export async function synchronize(session: AuthSession, store: ReturnType<typeof
       else if (!same(local, remote.state)) next = mergeStates({ version: 1, accounts: [], categories: [], entries: [], rates: {} }, local, remote.state);
     } else if (meta.base) throw new SyncError(503, "Серверная база исчезла. Локальная копия сохранена; требуется проверить восстановление сервера.");
     if (remote && same(next, remote.state)) { await store.acceptSnapshot(local, remote, replace); return; }
-    const result = await request(session, { revision: remote?.revision ?? 0, state: next });
+    const { monthlyRules = [], ...state } = next;
+    const result = await request(session, { revision: remote?.revision ?? 0, state, ...(session.space?.role === "member" ? {} : { monthlyRules }) });
     if (result.status === 409) continue;
     if (!result.snapshot) throw new SyncError(500, "Сервер не подтвердил сохранение.");
+    if (monthlyRules.length && !result.snapshot.state.monthlyRules)
+      throw new SyncError(422, "Сервер не подтвердил расписание. Обновите API MoneyStat. Правила сохранены локально.");
     await store.acceptSnapshot(local, result.snapshot, replace);
     return;
   }

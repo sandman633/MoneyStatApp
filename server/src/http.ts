@@ -1,3 +1,5 @@
+import { checkedRules, withRules, type SyncState } from "./monthlyRules.js";
+import type { Snapshot } from "./syncModel.js";
 import { SyncEvents } from "./syncEvents.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Config } from "./config.js";
@@ -12,6 +14,12 @@ import { createAuthMailer } from "./auth-mail.js";
 import { authPage } from "./auth-page.js";
 import { PostgresFinancialStore, type FinancialStore } from "./financial-store.js";
 import { validate, type State } from "./financialModel.js";
+
+function wireSnapshot(snapshot: Snapshot | null) {
+  if (!snapshot) return null;
+  const { monthlyRules = [], ...state } = snapshot.state;
+  return { ...snapshot, state, monthlyRules };
+}
 
 type Json = Record<string, unknown> | unknown[];
 
@@ -101,6 +109,7 @@ export function createHandler(config: Config, db: Database, bot = new TelegramBo
           events.notify(channel, ["delete", "remove-member", "leave"].includes(action));
           if (action === "transfer" || action === "delete") events.notify(`personal:${user.id}`);
         }
+        if (action === "write" || action === "read") result.snapshot = wireSnapshot(result.snapshot as Snapshot);
         json(res, result.conflict ? 409 : 200, result); return;
       }
 
@@ -112,14 +121,19 @@ export function createHandler(config: Config, db: Database, bot = new TelegramBo
           events.subscribe(`personal:${user.id}`, res);
           return;
         }
-        if (req.method === "GET") { json(res, 200, { snapshot: await finances.read(user.id) }); return; }
+        if (req.method === "GET") { json(res, 200, { snapshot: wireSnapshot(await finances.read(user.id)) }); return; }
         if (req.method === "POST") {
           const body = await readJson(req, 10 * 1024 * 1024);
           if (!object(body) || !Number.isSafeInteger(body.revision) || (body.revision as number) < 0) throw new HttpError(400, "Некорректная версия базы.");
           try { validate(body.state as State); } catch { throw new HttpError(400, "Финансовая база не прошла проверку. Локальные данные сохранены."); }
-          const result = await finances.write(user.id, body.revision as number, body.state as State);
+          const state: SyncState = withRules(body.state as State);
+          if (body.monthlyRules !== undefined) {
+            try { state.monthlyRules = checkedRules(body.monthlyRules); }
+            catch { throw new HttpError(400, "Некорректное расписание автоплатежей."); }
+          }
+          const result = await finances.write(user.id, body.revision as number, state);
           if (!result.conflict) events.notify(`personal:${user.id}`);
-          json(res, result.conflict ? 409 : 200, { snapshot: result.snapshot }); return;
+          json(res, result.conflict ? 409 : 200, { snapshot: wireSnapshot(result.snapshot) }); return;
         }
         throw new HttpError(405, "method not allowed");
       }

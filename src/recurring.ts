@@ -1,14 +1,8 @@
 import { validate, type Entry, type State } from "./model";
 
-export type MonthlyRule = Pick<Entry, "kind" | "accountId" | "toId" | "categoryId" | "amount" | "received" | "note"> & {
-  id: string;
-  currency: string;
-  targetCurrency?: string;
-  day: number;
-  nextMonth: string;
-  postedThrough?: string;
-  paused: boolean;
-};
+import type { MonthlyRule } from "../server/src/monthlyRules";
+export type { MonthlyRule } from "../server/src/monthlyRules";
+import { same } from "../server/src/syncModel";
 
 export function nextMonth(month: string) {
   const [year, number] = month.split("-").map(Number);
@@ -55,7 +49,7 @@ export type ScheduleAction =
 export function updateSchedule(rules: MonthlyRule[], state: State, date: string, action: ScheduleAction) {
   const previous = action.previous;
   const existing = previous && rules.find(r => r.id === previous.id);
-  if (previous && (!existing || JSON.stringify(previous) !== JSON.stringify(existing)))
+  if (previous && (!existing || !same(previous, existing)))
     throw Error("Правило изменилось. Откройте его заново.");
   if (action.type === "save") {
     const rule = action.rule;
