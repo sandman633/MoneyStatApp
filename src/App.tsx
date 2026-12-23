@@ -1,3 +1,4 @@
+import MonthlyPayments from "./MonthlyPayments";
 import { deviceKey } from "./deviceProfile";
 import Appearance from "./Appearance";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
@@ -356,6 +357,8 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
             </button>
           </div>
         )}
+        {canManage && <MonthlyPayments profile={profileKey} actor={syncSession?.user.id}
+          state={s} visible={tab === "accounts"} onNotice={setNotice} />}
         {tab === "analytics" && <Analytics state={s} />}
         {tab === "overview" && (
           <>
@@ -649,6 +652,7 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
                         <small>
                           {source.name}
                           {to ? ` → ${to.name}` : ""}
+                          {e.externalId?.startsWith("monthly:") && " · Автоплатёж"}
                           {e.note ? ` · ${e.note}` : ""}
                         </small>
                         {syncSession?.space && <small>Автор: {syncSession.space.members.find((member) => member.userId === permissions.authors[e.id])?.displayName ?? (permissions.authors[e.id] ? `участник ${permissions.authors[e.id].slice(0, 8)}` : "глава семьи")}</small>}

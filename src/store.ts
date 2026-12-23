@@ -1,3 +1,4 @@
+import { postMonthly, updateSchedule, type MonthlyRule, type ScheduleAction } from "./recurring";
 import Dexie, { type Table } from "dexie";
 import { initialState, validate, type State } from "./model";
 import { mergeStates, same, type Snapshot } from "../server/src/syncModel";
@@ -156,4 +157,35 @@ async function acceptSnapshot(key: string, sent: State, snapshot: Snapshot, repl
     await db.meta.put({ key: `sync:${key}`, value: JSON.stringify({ consent: true, revision: snapshot.revision, base: snapshot.state, pristine: null, lastSync: new Date().toISOString(), entryAuthors: { ...previous?.entryAuthors, ...snapshot.entryAuthors }, accountOwners: snapshot.accountOwners ?? {} }) });
   });
   notify(key);
+}
+
+// Schedules are local to the active profile and stay outside State v1 backups.
+export async function runMonthly(key: string, actor: string | undefined, date: string, action?: ScheduleAction) {
+  const result = await db.transaction("rw", db.data, db.meta, async () => {
+    const scheduleKey = "monthly:" + key;
+    const saved = await db.meta.get(scheduleKey);
+    const rules: MonthlyRule[] = JSON.parse(saved?.value ?? "[]");
+    if (!action && !rules.some(r => !r.paused && r.nextMonth <= date.slice(0, 7)))
+      return { rules, count: 0, blocked: [] as string[] };
+    const row = await db.data.get(key);
+    if (!row) throw Error("Сначала откройте базу.");
+    if (action) updateSchedule(rules, row.value, date, action);
+    const { added, blocked } = postMonthly(row.value, rules, date);
+    if (added.length) {
+      await db.data.put(row);
+      if (actor) {
+        const metaRow = await db.meta.get("sync:" + key);
+        if (!metaRow) throw Error("Нет данных профиля для записи авторства.");
+        const meta: SyncMeta = JSON.parse(metaRow.value);
+        meta.entryAuthors ??= {};
+        for (const entry of added) meta.entryAuthors[entry.id] = actor;
+        await db.meta.put({ key: metaRow.key, value: JSON.stringify(meta) });
+      }
+    }
+    const value = JSON.stringify(rules);
+    if (saved?.value !== value) await db.meta.put({ key: scheduleKey, value });
+    return { rules, count: added.length, blocked };
+  });
+  if (result.count) notify(key, true);
+  return result;
 }

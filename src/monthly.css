@@ -1,0 +1,13 @@
+.recurring { margin-bottom: 20px; overflow-wrap: anywhere; }
+.recurring-head, .recurring-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.recurring-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; }
+.recurring-head svg { color: var(--accent); }
+.recurring .help { margin: 8px 0 0; }
+.recurring-item { padding-top: 16px; border-top: 1px solid var(--line); margin-top: 16px; }
+.recurring-item p { margin: 6px 0; }
+.recurring-item small { color: var(--muted); }
+.recurring-item button { padding: 10px; font-size: 13px; }
+.recurring form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(215px,100%),1fr)); gap: 14px; margin: 16px 0; }
+.recurring form > :is(div,p) { grid-column: 1 / -1; margin: 0; }
+.recurring label { min-width: 0; }
+.recurring :is(input, select) { width: 100%; }

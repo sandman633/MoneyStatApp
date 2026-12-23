@@ -31,6 +31,7 @@
 | --- | --- | --- | --- |
 | ACC-01–02 | Реализовано | [App](../src/App.tsx), [financialModel](../server/src/financialModel.ts) | [model](../tests/model.test.ts), [app](../tests/e2e/app.spec.ts), [currency/date](../tests/e2e/currency-date.spec.ts) |
 | TX-01–03 | Реализовано | [App](../src/App.tsx), [financialModel](../server/src/financialModel.ts) | [model](../tests/model.test.ts), [app](../tests/e2e/app.spec.ts), [family permissions](../tests/e2e/families.spec.ts) |
+| TX-04 | Реализовано | [расписание](../src/recurring.ts), [интерфейс](../src/MonthlyPayments.tsx), [транзакция](../src/store.ts) | [календарь и повторы](../tests/recurring.test.ts), [мобильный и настольный сценарии](../tests/e2e/monthly.spec.ts) |
 | CAT-01–03 | Реализовано | [App](../src/App.tsx), [CategoryAppearance](../src/CategoryAppearance.tsx) | [categories](../tests/e2e/categories.spec.ts), [model](../tests/model.test.ts) |
 | FX-01–04, DATE-01–02, VIEW-01 | Реализовано | [App](../src/App.tsx), [financialModel](../server/src/financialModel.ts) | [currency/date](../tests/e2e/currency-date.spec.ts), [app](../tests/e2e/app.spec.ts), [model](../tests/model.test.ts) |
 | ANALYTICS-01–02 | Реализовано | [Analytics](../src/Analytics.tsx), [analyticsModel](../src/analyticsModel.ts), [App](../src/App.tsx) | [analytics unit](../tests/analytics.test.ts), [analytics UI](../tests/e2e/analytics.spec.ts) |
