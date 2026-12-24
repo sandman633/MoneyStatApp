@@ -7,8 +7,23 @@ on:
         required: false
         type: string
   push:
-    branches: [ios/iphone-build]
-    paths: ['.github/workflows/ios.yml', 'scripts/ios-build.sh', 'src/AccountApp.tsx', 'src/deviceProfile.ts', 'src/DeviceTransfer.tsx']
+    branches: [master, main]
+    paths:
+      - '.github/workflows/ios.yml'
+      - 'scripts/ios-build.sh'
+      - 'scripts/offline-worker.js'
+      - 'src/**'
+      - 'server/src/financialModel.ts'
+      - 'server/src/familyTypes.ts'
+      - 'server/src/monthlyRules.ts'
+      - 'server/src/syncModel.ts'
+      - 'electron/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'capacitor.config.ts'
+      - 'tsconfig.json'
+      - 'vite.config.ts'
+      - 'index.html'
 permissions:
   contents: read
 jobs:
