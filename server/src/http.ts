@@ -139,6 +139,7 @@ export function createHandler(config: Config, db: Database, bot = new TelegramBo
       }
 
       if (auth && req.method === "GET" && ["/auth/verify", "/auth/reset"].includes(url.pathname)) {
+        if (config.auth?.mailMode === "disabled") throw new HttpError(404, "not found");
         authPage(res, url.pathname.endsWith("reset") ? "reset" : "verify"); return;
       }
       if (url.pathname.startsWith("/v1/auth/")) {

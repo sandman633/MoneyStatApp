@@ -1,4 +1,4 @@
-import { profileId, type AuthSession } from "./authClient";
+import { canSync, profileId, type AuthSession } from "./authClient";
 import { validate, type State } from "./model";
 import { db, syncState, profileMutationEvent, profileChangedEvent, type SyncMeta } from "./store";
 import { same } from "../server/src/syncModel";
@@ -59,7 +59,8 @@ export function combine(target: State, source: State): State {
 export type Transfer = { key: string; source: State; target: State; added: number; accounts: number };
 
 function personalKey(session: AuthSession) {
-  if (session.space || !session.user.emailVerified) throw Error("Подтвердите почту и откройте личные счета.");
+  if (session.space) throw Error("Откройте личные счета.");
+  if (!canSync(session)) throw Error("Подтвердите почту.");
   return "profile:" + profileId(session);
 }
 

@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | LOCAL-01 | Реализовано | [профиль](../src/deviceProfile.ts), [перенос](../src/DeviceTransfer.tsx) | [проверки целостности](../tests/deviceProfile.test.ts), [локальный режим](../tests/e2e/offline.spec.ts). Проверка на устройствах отдельно. |
 | AUTH-01 | Реализовано | [AccountApp](../src/AccountApp.tsx), [auth](../server/src/auth.ts), [passwords](../server/src/auth-security.ts) | [auth unit](../server/test/auth.test.ts), [auth UI](../tests/e2e/auth.spec.ts) |
-| AUTH-02 | Реализовано; реальная почта не проверена | [mail](../server/src/auth-mail.ts), [email pages](../server/src/auth-page.ts) | [auth HTTP](../server/test/auth-http.test.ts), [auth unit](../server/test/auth.test.ts) |
+| AUTH-02 | Реализовано, временно выключено в новых установках (`AUTH_MAIL_MODE=disabled`); реальная почта не проверена | [mail](../server/src/auth-mail.ts), [email pages](../server/src/auth-page.ts) | [auth HTTP](../server/test/auth-http.test.ts), [auth unit](../server/test/auth.test.ts), [режим без почты](../tests/e2e/auth-no-mail.spec.ts) |
 | AUTH-03 | Реализовано | [AccountApp](../src/AccountApp.tsx), [authClient](../src/authClient.ts) | [auth UI](../tests/e2e/auth.spec.ts) |
 | AUTH-04 | Реализовано | [store](../src/store.ts), [AccountApp](../src/AccountApp.tsx) | [profiles](../tests/profiles.test.ts), [financial sync](../tests/financialSync.test.ts) |
 | AUTH-05 | Реализовано | [session policy](../server/src/sessionPolicy.ts), [auth store](../server/src/auth-store.ts), [local auth store](../server/src/local-auth-store.ts) | [local sessions](../server/test/local-auth-store.test.ts), [PostgreSQL integration](../server/test/auth-postgres.test.ts) — требует БД |
@@ -50,7 +50,7 @@
 | Windows/Electron, Android/Capacitor | Общий UI/API реализован | [Electron](../electron/main.cjs), [Capacitor](../capacitor.config.ts) | Браузерные desktop/mobile тесты не заменяют запуск новых аккаунтов/семей на настоящих устройствах |
 | Серверные резервные копии и восстановление | Эксплуатационная работа не подтверждена | [требования аккаунтов](accounts-requirements.md) | Проверить расписание, внешнее хранение и восстановление на VPS; локальные пять копий этого не заменяют |
 
-**Решение от 22.12.2026.** Выбран общий серверный сервис команд по разделу 6 [требований бота](telegram-bot-requirements.md). Интеграция и миграция очереди ещё не выполнены. Выбор бесплатного почтового провайдера и настройки production-отправителя также остаются открытыми.
+**Решение от 22.12.2026.** Выбран общий серверный сервис команд по разделу 6 [требований бота](telegram-bot-requirements.md). Интеграция и миграция очереди ещё не выполнены. Выбор бесплатного почтового провайдера и настройки production-отправителя остаются открытыми, но больше не блокируют запуск аккаунтов в режиме `disabled`.
 
 ## Как поддерживать реестр
 

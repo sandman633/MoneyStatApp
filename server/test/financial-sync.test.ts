@@ -83,3 +83,41 @@ test("sync API requires a verified session, validates snapshots and isolates acc
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("mail-disabled HTTP: same auth guards, sync, SSE and families without email verification", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "moneystat-no-mail-http-"));
+  const config = loadConfig({ NODE_ENV: "production", DATABASE_URL: "postgres://unused", TELEGRAM_ENABLED: "false", AUTH_ENABLED: "true", AUTH_PUBLIC_URL: "https://api.example.com", AUTH_MAIL_MODE: "disabled" });
+  const authStore = { session: async (token: string) => token === "x".repeat(43) ? null : ({ id: token[0]!, email: "test@example.com", displayName: "Тест", emailVerified: false }) } as unknown as AuthStore;
+  const auth = new AuthService(authStore, config.auth!, async () => assert.fail("No email must be sent"));
+  const finances = await LocalFinancialStore.open(join(directory, "finances.json"));
+  const handler = createHandler(config, {} as Database, undefined, auth, finances);
+  const server = createServer(handler);
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const headers = (token: string) => ({ authorization: `Bearer ${token.repeat(43)}`, "content-type": "application/json" });
+  try {
+    assert.deepEqual(await (await fetch(base + "/v1/auth/capabilities")).json(), { emailEnabled: false });
+    for (const route of ["/auth/verify", "/auth/reset"]) assert.equal((await fetch(base + route)).status, 404);
+    for (const route of ["forgot-password", "resend-verification", "verify-email", "reset-password"]) assert.equal((await fetch(`${base}/v1/auth/${route}`, { method: "POST", headers: headers("a"), body: "{}" })).status, 404);
+    assert.equal((await fetch(base + "/v1/sync")).status, 401);
+    assert.equal((await fetch(base + "/v1/families", { headers: headers("x") })).status, 401);
+    const stream = await fetch(base + "/v1/sync-events", { headers: headers("a"), signal: AbortSignal.timeout(5000) });
+    assert.equal(stream.status, 200);
+    const reader = stream.body!.getReader();
+    assert.equal(new TextDecoder().decode((await reader.read()).value), "data: ready\n\n");
+    const state = initialState();
+    assert.equal((await fetch(base + "/v1/sync", { method: "POST", headers: headers("a"), body: JSON.stringify({ revision: 0, state }) })).status, 200);
+    assert.equal(new TextDecoder().decode((await reader.read()).value), "data: changed\n\n");
+    await reader.cancel();
+    assert.equal((await (await fetch(base + "/v1/sync", { headers: headers("b") })).json()).snapshot, null);
+    const created = await fetch(base + "/v1/families", { method: "POST", headers: headers("a"), body: JSON.stringify({ name: "Семья" }) });
+    assert.equal(created.status, 200);
+    const { family } = await created.json();
+    assert.equal((await fetch(`${base}/v1/families/${family.id}/sync`, { headers: headers("b") })).status, 403);
+    assert.equal((await fetch(`${base}/v1/families/${family.id}/sync`, { headers: headers("a") })).status, 200);
+  } finally {
+    handler.closeEvents(); server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await rm(directory, { recursive: true, force: true });
+  }
+});

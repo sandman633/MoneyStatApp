@@ -1,0 +1,45 @@
+import { test, expect } from "@playwright/test";
+
+test("без почты: регистрация, синхронизация, семьи и скрытые почтовые действия", async ({ page, request }, info) => {
+  test.skip(process.env.AUTH_MAIL_MODE !== "disabled", "Run separately with AUTH_MAIL_MODE=disabled");
+  const api = "http://127.0.0.1:8080";
+  const password = "my long test password phrase";
+  const email = `no-mail-${info.project.name}-${Date.now()}@example.com`;
+  expect(await (await request.get(api + "/v1/auth/capabilities")).json()).toEqual({ emailEnabled: false });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Войти в MoneyStat" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Забыли пароль?" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Создать аккаунт", exact: true }).click();
+  await page.getByLabel("Ваше имя", { exact: true }).fill("Тест без почты");
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Пароль", { exact: true }).fill(password);
+  await page.getByLabel("Повторите пароль", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Зарегистрироваться", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Регистрация обработана");
+  await expect(page.getByRole("status")).not.toContainText("письмо");
+  await page.getByLabel("Пароль", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Счета", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  await expect(page.getByText("Почта не подтверждена", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Отправить подтверждение" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Создать семью", exact: true })).toBeEnabled();
+  const session = await page.evaluate(() => JSON.parse(localStorage.getItem("moneystat.auth.v1")!));
+  expect(session.emailEnabled).toBe(false);
+  expect(session.user.emailVerified).toBe(false);
+  await page.getByRole("button", { name: "Обзор", exact: true }).click();
+  await page.getByRole("button", { name: "Доход", exact: true }).click();
+  await page.getByLabel("Сумма · RUB").fill("777");
+  await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+  const headers = { Authorization: `Bearer ${session.token}` };
+  await expect.poll(async () => {
+    const response = await request.get(api + "/v1/sync", { headers });
+    const data = await response.json();
+    return data.snapshot?.state.entries.some((e: { amount: number }) => e.amount === 77700) ?? false;
+  }).toBe(true);
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  await page.getByLabel("Название своей семьи").fill("Семья без почты");
+  await page.getByRole("button", { name: "Создать семью", exact: true }).click();
+  await expect.poll(async () => (await (await request.get(api + "/v1/families", { headers })).json()).families?.length ?? 0).toBe(1);
+  expect((await request.post(api + "/v1/auth/resend-verification", { headers, data: {} })).status()).toBe(404);
+});

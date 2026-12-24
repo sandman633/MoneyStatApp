@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { type AuthSession } from "./authClient";
+import { canSync, type AuthSession } from "./authClient";
 import { db } from "./store";
 import { confirmTransfer, deviceKey, previewTransfer, type Transfer } from "./deviceProfile";
 
@@ -26,7 +26,7 @@ export default function DeviceTransfer({ session }: { session: AuthSession }) {
   }
   return <section className="panel account-panel">
     <h2>Данные с этого устройства</h2>
-    {!session.user.emailVerified ? <p>Для переноса подтвердите почту.</p> : <>
+    {!canSync(session) ? <p>Для переноса подтвердите почту.</p> : <>
       {preview ? <>
         <p>Добавить в личные счета <strong>{session.user.email}</strong> на {session.server}?</p>
         <p>В локальной базе счетов: {preview.source.accounts.length}, операций: {preview.source.entries.length}.

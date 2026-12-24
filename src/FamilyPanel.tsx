@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { AuthSession } from "./authClient";
-import { profileId } from "./authClient";
+import { canSync, profileId } from "./authClient";
 import type { FamilySummary } from "../server/src/familyTypes";
 import type { Account } from "./model";
 import { familyRequest } from "./familyClient";
@@ -46,7 +46,7 @@ export default function FamilyPanel({ session, onSpace }: { session: AuthSession
   }
 
   async function refresh() {
-    if (!current.current.user.emailVerified) return;
+    if (!canSync(current.current)) return;
     try {
       const response = await familyRequest(current.current);
       if (!mounted.current) return;
@@ -67,7 +67,7 @@ export default function FamilyPanel({ session, onSpace }: { session: AuthSession
     const run = () => void refresh();
     window.addEventListener("online", run); window.addEventListener("focus", run);
     return () => { mounted.current = false; window.removeEventListener("online", run); window.removeEventListener("focus", run); };
-  }, [session.user.emailVerified]);
+  }, [canSync(session)]);
   async function action(work: () => Promise<void>) {
     if (busy) return; setBusy(true); setError(""); setMessage("");
     try { await work(); } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось выполнить действие."); }
@@ -94,13 +94,13 @@ export default function FamilyPanel({ session, onSpace }: { session: AuthSession
       <option value="personal">Личные счета</option>{families.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.role === "owner" ? "глава" : "участник"}</option>)}
     </select></label>
     <p>Личные счета видны только вам. В семье участники видят все семейные счета и историю.</p>
-    {!session.user.emailVerified && <p>Подтвердите почту для управления семьёй.</p>}
+    {!canSync(session) && <p>Подтвердите почту для управления семьёй.</p>}
     {!owned && <form onSubmit={(event) => { event.preventDefault(); void action(async () => {
       const response = await familyRequest(session, "", { name }); await refresh(); await onSpace(response.family as FamilySummary);
-    }); }}><label>Название своей семьи<input required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} /></label><button disabled={busy || !session.user.emailVerified}>Создать семью</button></form>}
+    }); }}><label>Название своей семьи<input required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} /></label><button disabled={busy || !canSync(session)}>Создать семью</button></form>}
     <label>Код приглашения<input value={joinToken} onChange={(event) => setJoinToken(event.target.value)} autoComplete="off" /></label>
-    <button disabled={busy || !joinToken || !session.user.emailVerified} onClick={() => void action(join)}>Принять приглашение</button>
-    <button disabled={busy || !session.user.emailVerified} onClick={() => void action(refresh)}>Обновить семьи</button>
+    <button disabled={busy || !joinToken || !canSync(session)} onClick={() => void action(join)}>Принять приглашение</button>
+    <button disabled={busy || !canSync(session)} onClick={() => void action(refresh)}>Обновить семьи</button>
     {active && <><h3>{active.name}</h3><ul>{active.members.map((member) => <li key={member.userId}>{member.displayName} · {member.role === "owner" ? "глава" : "участник"}
       {active.role === "owner" && member.role !== "owner" && <button disabled={busy} onClick={() => void action(async () => {
         if (!confirm(`Исключить ${member.displayName}? Его операции останутся в семейной истории.`)) return;

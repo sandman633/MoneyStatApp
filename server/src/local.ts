@@ -12,7 +12,7 @@ import { LocalFinancialStore } from "./financial-store.js";
 if (process.env.NODE_ENV === "production") throw Error("Use the PostgreSQL server entry point in production");
 const port = Number(process.env.PORT ?? 8080);
 const config = loadConfig({ ...process.env, PORT: String(port), TELEGRAM_ENABLED: "false", AUTH_ENABLED: "true",
-  AUTH_PUBLIC_URL: `http://127.0.0.1:${port}`, AUTH_MAIL_MODE: "directory", DATABASE_URL: "postgres://localhost/unused",
+  AUTH_PUBLIC_URL: `http://127.0.0.1:${port}`, AUTH_MAIL_MODE: process.env.AUTH_MAIL_MODE ?? "disabled", DATABASE_URL: "postgres://localhost/unused",
   AUTH_RATE_LIMIT_PER_MINUTE: process.env.AUTH_RATE_LIMIT_PER_MINUTE ?? "120",
   RATE_LIMIT_PER_MINUTE: process.env.RATE_LIMIT_PER_MINUTE ?? "10000",
   CORS_ALLOWED_ORIGINS: process.env.CORS_ALLOWED_ORIGINS ?? "http://127.0.0.1:5173,http://localhost:5173,null" });
@@ -28,6 +28,7 @@ const server = createServer(async (req, res) => {
   const path = new URL(req.url ?? "/", config.auth!.publicUrl).pathname;
   if (req.method === "GET" && path === "/healthz") { json(res, 200, { ok: true, mode: "local-development" }); return; }
   if (req.method === "GET" && path === "/dev/mailbox") {
+    if (config.auth!.mailMode !== "directory") { json(res, 404, { error: "not found" }); return; }
     try {
       const files = await readdir(resolve(".mail-preview")).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return []; throw error; });
       const mails = await Promise.all(files.filter((file) => /^[a-f0-9-]+\.json$/.test(file)).map(async (file) => {
@@ -42,7 +43,7 @@ const server = createServer(async (req, res) => {
   }
   await handler(req, res);
 });
-server.listen(port, "127.0.0.1", () => console.log(`Local MoneyStat API: http://127.0.0.1:${port}; mail preview: /dev/mailbox`));
+server.listen(port, "127.0.0.1", () => console.log(`Local MoneyStat API: http://127.0.0.1:${port}; email mode: ${config.auth!.mailMode}`));
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => {
   handler.closeEvents();
   server.close(() => { void db.close().then(() => process.exit(0)); });

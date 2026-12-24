@@ -5,7 +5,7 @@ import type { TokenPurpose } from "./auth-store.js";
 
 export interface AuthConfig {
   publicUrl: string;
-  mailMode: "brevo" | "directory";
+  mailMode: "brevo" | "directory" | "disabled";
   mailFrom: string;
   brevoApiKey: string;
 }
@@ -20,7 +20,8 @@ export function loadAuthConfig(env = process.env): AuthConfig | undefined {
     throw Error("AUTH_PUBLIC_URL must be an HTTPS origin (HTTP localhost is allowed in development)");
   }
   const mode = env.AUTH_MAIL_MODE;
-  if (mode !== "brevo" && mode !== "directory") throw Error("AUTH_MAIL_MODE must be brevo or directory");
+  if (mode === "disabled") return { publicUrl: url.origin, mailMode: mode, mailFrom: "", brevoApiKey: "" };
+  if (mode !== "brevo" && mode !== "directory") throw Error("AUTH_MAIL_MODE must be brevo, directory or disabled");
   if (mode === "directory" && env.NODE_ENV === "production") throw Error("Directory mail is forbidden in production");
   const mailFrom = env.MAIL_FROM?.trim() ?? "";
   const brevoApiKey = env.BREVO_API_KEY?.trim() ?? "";
@@ -30,6 +31,7 @@ export function loadAuthConfig(env = process.env): AuthConfig | undefined {
 
 export function createAuthMailer(config: AuthConfig): SendAuthMail {
   return async (mail) => {
+    if (config.mailMode === "disabled") throw Error("Email delivery is disabled");
     const subject = mail.purpose === "verify" ? "Подтвердите почту MoneyStat" : "Восстановление пароля MoneyStat";
     const text = `${subject}\n\nОткройте ссылку и подтвердите действие:\n${mail.link}\n\nСсылка одноразовая и действует ${mail.purpose === "verify" ? "24 часа" : "30 минут"}. Если вы не запрашивали это письмо, проигнорируйте его.`;
     if (config.mailMode === "directory") {

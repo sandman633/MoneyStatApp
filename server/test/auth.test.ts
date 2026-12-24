@@ -97,3 +97,38 @@ test("auth configuration requires production HTTPS and a real mail transport", (
     assert.throws(() => loadAuthConfig({ ...prod, ...override }));
   }
 });
+
+test("disabled mail accepts authenticated users without verifying addresses and can be re-enabled", async () => {
+  const store = new MemoryStore();
+  const disabled = loadAuthConfig({ AUTH_ENABLED: "true", NODE_ENV: "production", AUTH_PUBLIC_URL: "https://api.example.com", AUTH_MAIL_MODE: "disabled" })!;
+  assert.equal(disabled.mailMode, "disabled");
+  assert.equal(disabled.brevoApiKey, "");
+  const mails: AuthMail[] = [];
+  const service = new AuthService(store, disabled, async mail => { mails.push(mail); });
+  const enabled = new AuthService(store, config, async mail => { mails.push(mail); });
+  assert.deepEqual((await service.handle("GET", "/v1/auth/capabilities", undefined)).body, { emailEnabled: false });
+  const data = { email: "unverified@example.com", password, displayName: "Тест" };
+  const created = await service.handle("POST", "/v1/auth/register", data);
+  assert.equal(created.body.emailEnabled, false);
+  assert.deepEqual(created, await service.handle("POST", "/v1/auth/register", { ...data, password: password + " new" }));
+  assert.equal(store.tokens.size, 0);
+  assert.equal(mails.length, 0);
+  const login = await service.handle("POST", "/v1/auth/login", data);
+  const authorization = `Bearer ${login.body.token}`;
+  assert.equal((login.body.user as AuthUser).emailVerified, false);
+  assert.equal(login.body.emailEnabled, false);
+  assert.equal((await service.financialUser(authorization)).emailVerified, false);
+  await assert.rejects(service.financialUser(), { status: 401 });
+  for (const path of ["forgot-password", "reset-password", "resend-verification", "verify-email"]) {
+    await assert.rejects(service.handle("POST", `/v1/auth/${path}`, { email: data.email }, authorization), { status: 404 });
+  }
+  assert.equal(store.tokens.size, 0);
+  assert.equal(mails.length, 0);
+  assert.equal((await enabled.handle("GET", "/v1/auth/me", undefined, authorization)).body.emailEnabled, true);
+  await assert.rejects(enabled.financialUser(authorization), { status: 403 });
+  await enabled.handle("POST", "/v1/auth/resend-verification", {}, authorization);
+  const token = new URLSearchParams(new URL(mails[0]!.link).hash.slice(1)).get("token");
+  await assert.rejects(service.handle("POST", "/v1/auth/verify-email", { token }), { status: 404 });
+  await enabled.handle("POST", "/v1/auth/verify-email", { token });
+  assert.equal((await enabled.financialUser(authorization)).emailVerified, true);
+});

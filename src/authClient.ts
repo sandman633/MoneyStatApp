@@ -1,6 +1,6 @@
 export interface AuthUser { id: string; email: string; displayName: string; emailVerified: boolean }
 import type { FamilySummary } from "../server/src/familyTypes";
-export interface AuthSession { server: string; token: string; user: AuthUser; expiresAt: number; space?: FamilySummary }
+export interface AuthSession { server: string; token: string; user: AuthUser; expiresAt: number; emailEnabled?: boolean; space?: FamilySummary }
 export const sessionKey = "moneystat.auth.v1";
 export const familyAccessRevokedEvent = "moneystat-family-access-revoked";
 export const defaultServer = import.meta.env.VITE_API_URL || "http://127.0.0.1:8080";
@@ -23,6 +23,7 @@ export function readSession(): AuthSession | null {
   try {
     const value = JSON.parse(localStorage.getItem(sessionKey) ?? "null") as AuthSession | null;
     if (!value || !isAuthUser(value.user) || typeof value.token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value.token) || !Number.isFinite(value.expiresAt)) return null;
+    if (value.emailEnabled !== undefined && typeof value.emailEnabled !== "boolean") return null;
     if (value.space && (typeof value.space.id !== "string" || typeof value.space.name !== "string" || typeof value.space.ownerId !== "string" || !["owner", "member"].includes(value.space.role) || !Array.isArray(value.space.members))) return null;
     return { ...value, server: serverUrl(value.server) };
   } catch { return null; }
@@ -31,6 +32,8 @@ export function saveSession(session: AuthSession | null): void {
   if (session) localStorage.setItem(sessionKey, JSON.stringify(session));
   else localStorage.removeItem(sessionKey);
 }
+// Missing policy means a legacy server/session: require real verification.
+export const canSync = (session: AuthSession) => session.emailEnabled === false || session.user.emailVerified;
 export const profileId = (session: AuthSession) => `${session.server}:${session.user.id}${session.space ? `:family:${session.space.id}` : ""}`;
 export class ApiError extends Error { constructor(readonly status: number, message: string) { super(message); } }
 export async function authRequest(server: string, path: string, body?: object, token?: string): Promise<Record<string, unknown>> {

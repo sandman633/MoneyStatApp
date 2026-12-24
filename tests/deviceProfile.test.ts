@@ -29,7 +29,9 @@ it("не переносит без проверки почты, в чужой п
   await target.acceptSnapshot(original, { state: original, revision: 1, updatedAt: new Date().toISOString() });
   await source.load();
   await expect(previewTransfer({ ...session, user: { ...session.user, emailVerified: false } })).rejects.toThrow();
-  const preview = await previewTransfer(session);
+  const unverified = { ...session, emailEnabled: false, user: { ...session.user, emailVerified: false } };
+  const preview = await previewTransfer(unverified);
+  await expect(confirmTransfer({ ...unverified, emailEnabled: true }, preview)).rejects.toThrow();
   await expect(confirmTransfer({ ...session, user: { ...session.user, id: "bob" } }, preview)).rejects.toThrow();
   await source.change(s => { s.accounts[0].opening = 100; });
   await expect(confirmTransfer(session, preview)).rejects.toThrow();

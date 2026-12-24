@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { familyAccessRevokedEvent, type AuthSession } from "./authClient";
+import { canSync, familyAccessRevokedEvent, type AuthSession } from "./authClient";
 import { profileMutationEvent, profileStore } from "./store";
 import { same } from "../server/src/syncModel";
 import { watchSync } from "./syncEvents";
@@ -80,8 +80,8 @@ export default function FinancialSync({ session, onStatus }: { session: AuthSess
   useEffect(() => {
     const run = () => { void runRef.current(); };
     run();
-    if (session.user.emailVerified) return watchSync(session, run);
-  }, [session.user.emailVerified, session.token, session.space?.id, session.server]);
+    if (canSync(session)) return watchSync(session, run);
+  }, [canSync(session), session.token, session.space?.id, session.server]);
   return <details className="financial-sync">
     <summary>Синхронизация {last ? `· ${new Date(last).toLocaleTimeString("ru-RU")}` : ""}</summary><p>Автоматически после каждого сохранения, при открытии и восстановлении связи. Локальная копия сохраняется всегда.</p>
     <p>{message}</p>{last && <p>Последний успешный обмен: {new Date(last).toLocaleString("ru-RU")}</p>}

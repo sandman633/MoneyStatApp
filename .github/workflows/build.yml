@@ -16,10 +16,16 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm --prefix server ci
+      - run: npm --prefix server test
+      - run: npm --prefix server run build
       - run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - run: npm run test:e2e -- tests/e2e/auth-no-mail.spec.ts
+        env:
+          AUTH_MAIL_MODE: disabled
       - uses: actions/upload-artifact@v4
         if: always()
         with:

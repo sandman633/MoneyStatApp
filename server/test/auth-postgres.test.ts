@@ -7,6 +7,7 @@ import { Pool } from "pg";
 import { PostgresAuthStore } from "../src/auth-store.js";
 import { randomToken, sha256 } from "../src/security.js";
 import { PostgresFinancialStore } from "../src/financial-store.js";
+import { AuthService } from "../src/auth.js";
 import { initialState } from "../src/financialModel.js";
 
 test("PostgreSQL: token expiry, replay, concurrent reset and session revocation", { skip: !process.env.AUTH_TEST_DATABASE_URL }, async () => {
@@ -50,6 +51,12 @@ test("PostgreSQL: token expiry, replay, concurrent reset and session revocation"
     const session = randomToken();
     assert.equal(await store.login(user.id, "hash-original", session), true);
     assert.equal((await store.session(session))?.emailVerified, false);
+    const mailConfig = { publicUrl: "https://api.example.com", mailFrom: "", brevoApiKey: "" };
+    const disabled = new AuthService(store, { ...mailConfig, mailMode: "disabled" }, async () => assert.fail("No mail"));
+    const enabled = new AuthService(store, { ...mailConfig, mailMode: "brevo" }, async () => assert.fail("No mail"));
+    assert.equal((await disabled.financialUser(`Bearer ${session}`)).id, user.id);
+    await assert.rejects(enabled.financialUser(`Bearer ${session}`), { status: 403 });
+    assert.equal((await pool.query("SELECT email_verified_at FROM app_users WHERE id=$1", [user.id])).rows[0].email_verified_at, null);
     await pool.query("UPDATE auth_sessions SET expires_at=now()+interval '1 day' WHERE token_hash=$1", [sha256(session)]);
     assert.equal((await store.session(session))?.id, user.id);
     const renewed = await pool.query<{ renewed: boolean }>("SELECT expires_at>now()+interval '29 days' AS renewed FROM auth_sessions WHERE token_hash=$1", [sha256(session)]);

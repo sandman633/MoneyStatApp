@@ -15,8 +15,9 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
   }, {
     command: "npm run dev:server",
+    env: { AUTH_MAIL_MODE: process.env.AUTH_MAIL_MODE ?? "directory" },
     url: "http://127.0.0.1:8080/healthz",
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: !process.env.CI && !process.env.AUTH_MAIL_MODE,
   }],
   projects: [
     { name: "desktop", use: { viewport: { width: 1440, height: 1000 } } },
