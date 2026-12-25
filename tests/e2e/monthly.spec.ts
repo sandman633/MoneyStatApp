@@ -26,6 +26,17 @@ test("пустая форма, произвольный день пополне�
   await panel.getByRole("combobox", { name: "Куда", exact: true }).selectOption({ label: "Копилка · RUB" });
   await panel.getByLabel("Сумма · RUB").fill("5000");
   await panel.getByLabel("Комментарий").fill("Отпуск");
+  if (page.viewportSize()!.width <= 720) {
+    // iOS automatically magnifies controls whose computed font size is <16px.
+    const sizes = await panel.locator("form :is(input, select, textarea)").evaluateAll(
+      controls => controls.map(control => Number.parseFloat(getComputedStyle(control).fontSize)),
+    );
+    expect(sizes.every(size => size >= 16)).toBe(true);
+    for (const field of ["Комментарий", "Сумма · RUB", "Число месяца", "Начать с месяца"]) {
+      await panel.getByLabel(field).focus();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+  }
   await click("Сохранить автоплатёж");
   await expect(panel).toContainText("17.01.2027");
   await click("Обзор");

@@ -1,7 +1,7 @@
 import MonthlyPayments from "./MonthlyPayments";
 import { deviceKey } from "./deviceProfile";
 import Appearance from "./Appearance";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -26,13 +26,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
-  balance,
   convert,
   id,
   money,
   rub,
   today,
-  totals,
   changeAccountCurrency,
   type State,
   type Kind,
@@ -47,20 +45,21 @@ import Analytics from "./Analytics";
 import HistoryImport from "./HistoryImport";
 import TelegramSync from "./TelegramSync";
 import { changeText, expenseReport, monthRange, shiftRange } from "./analyticsModel";
+import { groupHistory, indexOverview, operationDate, summarizeOverview } from "./overviewModel";
 import { Capacitor } from "@capacitor/core";
 import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
-const fmt = (n: number, c = "RUB") =>
-  new Intl.NumberFormat("ru-RU", {
-    style: "currency",
-    currency: c,
-    maximumFractionDigits: 2,
-  }).format(n / 100);
-const monthName = (value: string) =>
-  new Date(value + "-02T12:00:00").toLocaleDateString("ru-RU", {
-    month: "long",
-    year: "numeric",
-  });
+const currencyFormats = new Map<string, Intl.NumberFormat>();
+function fmt(n: number, c = "RUB") {
+  let formatter = currencyFormats.get(c);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat("ru-RU", { style: "currency", currency: c, maximumFractionDigits: 2 });
+    currencyFormats.set(c, formatter);
+  }
+  return formatter.format(n / 100);
+}
+const monthFormat = new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric" });
+const monthName = (value: string) => monthFormat.format(new Date(value + "-02T12:00:00"));
 function Symbol({ category }: { category?: Category }) {
   const Icon = categoryIcons[category?.icon ?? "other"] ?? Shapes;
   return <Icon size={22} />;
@@ -86,7 +85,7 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
     [day, setDay] = useState(today()),
     [category, setCategory] = useState("all"),
     [historyGroup, setHistoryGroup] = useState<"date" | "category">("date"),
-    [collapsedHistoryGroups, setCollapsedHistoryGroups] = useState<Set<string>>(() => new Set()),
+    [toggledHistoryGroups, setToggledHistoryGroups] = useState<Set<string>>(() => new Set()),
     [quickAccountId, setQuickAccountId] = useState<string | null>(null),
     [hoverCategory, setHoverCategory] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
@@ -130,7 +129,32 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
     d.setMonth(d.getMonth() + n);
     setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
   }
-  if (!s)
+  const index = useMemo(() => s ? indexOverview(s) : null, [s]);
+  const selectedAccount = index?.accounts.get(account);
+  const displayCurrency = displayMode === "account"
+    ? selectedAccount?.currency ?? "RUB"
+    : s && Object.hasOwn(s.rates, displayMode) ? displayMode : "RUB";
+  const period = periodMode === "day" ? day : month;
+  const overview = useMemo(() => s && index && tab === "overview"
+    ? summarizeOverview(s, index, period, account, displayCurrency) : null,
+    [s, index, tab, period, account, displayCurrency]);
+  const visible = useMemo(() => overview ? overview.filtered
+    .filter(e => category === "all" || e.categoryId === category)
+    .sort((a, b) => a.date === b.date ? 0 : a.date > b.date ? -1 : 1) : [], [overview, category]);
+  const historyGroups = useMemo<ReturnType<typeof groupHistory>>(() => s && index && overview
+    ? groupHistory(s, index, visible, historyGroup, account, displayCurrency) : new Map(),
+    [s, index, overview, visible, historyGroup, account, displayCurrency]);
+  const overviewMonth = period.slice(0, 7);
+  const previousMonthlyRange = useMemo(() => shiftRange(monthRange(overviewMonth), -1), [overviewMonth]);
+  const hovered = hoverCategory ? index?.categories.get(hoverCategory) : undefined;
+  const comparison = useMemo(() => {
+    if (!s || !hovered || tab !== "overview") return { current: 0, previous: 0 };
+    return {
+      current: expenseReport(s, monthRange(overviewMonth), "month", [hovered.id], account, displayCurrency).total,
+      previous: expenseReport(s, previousMonthlyRange, "month", [hovered.id], account, displayCurrency).total,
+    };
+  }, [s, hovered, tab, overviewMonth, previousMonthlyRange, account, displayCurrency]);
+  if (!s || !index)
     return (
       <main className="loading">
         <Leaf size={36} />
@@ -139,66 +163,21 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
       </main>
     );
   const state = s;
-  const filtered = s.entries.filter(
-    (e) =>
-      (periodMode === "day" ? e.date === day : e.date.startsWith(month)) &&
-      (account === "all" || e.accountId === account || e.toId === account),
-  );
-  const selectedAccount = s.accounts.find((a) => a.id === account),
-    displayCurrency =
-      displayMode === "account"
-        ? selectedAccount?.currency ?? "RUB"
-        : Object.hasOwn(s.rates, displayMode) ? displayMode : "RUB",
-    total = totals(s, filtered, displayCurrency),
-    net = selectedAccount
-      ? convert(s, balance(s, selectedAccount), selectedAccount.currency, displayCurrency)
-      : s.accounts.reduce((sum, a) => sum + convert(s, balance(s, a), a.currency, displayCurrency), 0);
-  const groups = s.categories
-    .filter((c) => c.kind === "expense")
-    .map((c) => ({
-      c,
-      value: totals(
-        s,
-        filtered.filter((e) => e.categoryId === c.id),
-        displayCurrency,
-      ).expense,
-    }))
-    .filter((g) => g.value > 0)
-    .sort((a, b) => b.value - a.value);
-  let cumulative = 0;
-  const gradient = groups
-    .map((g) => {
-      const start = cumulative;
-      cumulative += (g.value / total.expense) * 100;
-      return `${g.c.color} ${start}% ${cumulative}%`;
-    })
-    .join(",");
-  const visible = filtered
-    .filter((e) => category === "all" || e.categoryId === category)
-    .sort((a, b) => b.date.localeCompare(a.date));
-  const historyGroups = new Map<string, { label: string; entries: Entry[] }>();
-  for (const entry of visible) {
-    const key = historyGroup === "date" ? entry.date : entry.kind === "transfer" ? "transfer" : entry.categoryId!;
-    const label = historyGroup === "date"
-      ? new Date(entry.date + "T12:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" })
-      : entry.kind === "transfer" ? "Переводы" : s.categories.find((c) => c.id === entry.categoryId)?.name ?? "Категория";
-    if (!historyGroups.has(key)) historyGroups.set(key, { label, entries: [] });
-    historyGroups.get(key)!.entries.push(entry);
-  }
+  const { total, groups, gradient, net } = overview ?? { total: { income: 0, expense: 0 }, groups: [], gradient: "", net: 0 };
+  const { current: monthlyCurrent, previous: monthlyPrevious } = comparison;
   function toggleHistoryGroup(key: string) {
-    setCollapsedHistoryGroups((current) => {
+    setToggledHistoryGroups((current) => {
       const next = new Set(current);
       if (next.has(key)) next.delete(key);
       else next.add(key);
       return next;
     });
   }
-  const hovered = s.categories.find((c) => c.id === hoverCategory);
-  const overviewMonth = periodMode === "day" ? day.slice(0, 7) : month;
-  const monthlyRange = monthRange(overviewMonth);
-  const previousMonthlyRange = shiftRange(monthlyRange, -1);
-  const monthlyCurrent = hovered ? expenseReport(s, monthlyRange, "month", [hovered.id], account, displayCurrency).total : 0;
-  const monthlyPrevious = hovered ? expenseReport(s, previousMonthlyRange, "month", [hovered.id], account, displayCurrency).total : 0;
+  function openAccountOverview(accountId: string) {
+    setAccount(accountId);
+    setTab("overview");
+    window.scrollTo(0, 0);
+  }
   function open(m: Modal) {
     if (!spaceReady || ((m === "account" || m === "transfer") && !canManage)) { setError("Это действие доступно только главе семьи после загрузки данных."); return; }
     setEditingEntry(null);
@@ -444,8 +423,9 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
                 <div className="chart-content">
                   <div
                     className="donut"
-                    onMouseLeave={() => setHoverCategory(null)}
-                    onMouseMove={(event) => {
+                    onPointerLeave={() => setHoverCategory(null)}
+                    onPointerMove={(event) => {
+                      if (event.pointerType === "touch") return;
                       const box = event.currentTarget.getBoundingClientRect();
                       const x = event.clientX - box.left - box.width / 2;
                       const y = event.clientY - box.top - box.height / 2;
@@ -476,8 +456,8 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
                       groups.map((g) => (
                         <button
                           key={g.c.id}
-                          onMouseEnter={() => setHoverCategory(g.c.id)}
-                          onMouseLeave={() => setHoverCategory(null)}
+                          onPointerEnter={(event) => { if (event.pointerType !== "touch") setHoverCategory(g.c.id); }}
+                          onPointerLeave={(event) => { if (event.pointerType !== "touch") setHoverCategory(null); }}
                           onFocus={() => setHoverCategory(g.c.id)}
                           onBlur={() => setHoverCategory(null)}
                           aria-describedby={hoverCategory === g.c.id ? "category-comparison" : undefined}
@@ -567,7 +547,7 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
                       <b>{a.name}</b>
                       <small>{a.currency}</small>
                     </div>
-                    <strong>{fmt(balance(s, a), a.currency)}</strong>
+                    <strong>{fmt(index.balances.get(a.id)!, a.currency)}</strong>
                   </div>
                 ))}
                 <button
@@ -610,18 +590,11 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
               {visible.length ? (
                 Array.from(historyGroups, ([key, group]) => {
                   const groupKey = `${historyGroup}:${key}`;
-                  const expanded = !collapsedHistoryGroups.has(groupKey);
-                  const groupTotals = totals(s, group.entries, displayCurrency);
-                  const transferTotal = group.entries.reduce((sum, entry) => {
-                    if (entry.kind !== "transfer") return sum;
-                    const target = s.accounts.find((a) => a.id === entry.toId)!;
-                    const source = s.accounts.find((a) => a.id === entry.accountId)!;
-                    const isTarget = selectedAccount?.id === target.id;
-                    return sum + convert(s, isTarget ? entry.received! : entry.amount, isTarget ? target.currency : source.currency, displayCurrency);
-                  }, 0);
+                  const expanded = historyGroup === "date" ? !toggledHistoryGroups.has(groupKey) : toggledHistoryGroups.has(groupKey);
+                  const { totals: groupTotals, transferTotal } = group;
                   return <div className="history-group" key={groupKey}><h3><button type="button" className="history-group-toggle" aria-expanded={expanded} onClick={() => toggleHistoryGroup(groupKey)}><ChevronRight size={16} aria-hidden="true" className={expanded ? "expanded" : ""} /><span className="history-group-title">{group.label}<span className="count">{group.entries.length}</span></span><span className="history-group-totals">{groupTotals.expense > 0 && <span className="expense-total">−{fmt(groupTotals.expense, displayCurrency)}</span>}{groupTotals.income > 0 && <span className="income-total">+{fmt(groupTotals.income, displayCurrency)}</span>}{transferTotal > 0 && <span>Переводы: {fmt(transferTotal, displayCurrency)}</span>}</span></button></h3>{expanded && group.entries.map((e) => {
-                  const source = s.accounts.find((a) => a.id === e.accountId)!,
-                    target = s.accounts.find((a) => a.id === e.toId),
+                  const source = index.accounts.get(e.accountId)!,
+                    target = e.toId ? index.accounts.get(e.toId) : undefined,
                     contextual =
                       selectedAccount && target?.id === selectedAccount.id
                         ? target
@@ -630,7 +603,7 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
                       selectedAccount && target?.id === selectedAccount.id
                         ? e.received!
                         : e.amount,
-                    c = s.categories.find((c) => c.id === e.categoryId),
+                    c = e.categoryId ? index.categories.get(e.categoryId) : undefined,
                     to = target;
                   return (
                     <div className="entry" key={e.id}>
@@ -648,7 +621,12 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
                         )}
                       </span>
                       <div className="entry-name">
-                        <b>{e.kind === "transfer" ? "Перевод" : c?.name}</b>
+                        <div className="entry-heading">
+                          <b>{e.kind === "transfer" ? "Перевод" : c?.name}</b>
+                          <time dateTime={e.date}>
+                            {operationDate(e.date)}
+                          </time>
+                        </div>
                         <small>
                           {source.name}
                           {to ? ` → ${to.name}` : ""}
@@ -657,12 +635,6 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
                         </small>
                         {syncSession?.space && <small>Автор: {syncSession.space.members.find((member) => member.userId === permissions.authors[e.id])?.displayName ?? (permissions.authors[e.id] ? `участник ${permissions.authors[e.id].slice(0, 8)}` : "глава семьи")}</small>}
                       </div>
-                      <time dateTime={e.date}>
-                        {new Date(e.date + "T12:00:00").toLocaleDateString(
-                          "ru-RU",
-                          { day: "numeric", month: "short" },
-                        )}
-                      </time>
                       <div
                         className={
                           "entry-amount " + (e.kind === "income" ? "green" : "")
@@ -720,11 +692,14 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
             </div>
             <div className="account-grid">
               {s.accounts.map((a) => (
-                <section className="panel account-card" key={a.id}>
+                <section className="panel account-card" key={a.id} onClick={(event) => {
+                  if (event.target instanceof Element && event.target.closest("button, label, select, input, a")) return;
+                  openAccountOverview(a.id);
+                }}>
                   <Wallet />
                   <span className="currency-tag">{a.currency}</span>
                   <div className="account-title">
-                    <h2>{a.name}</h2>
+                    <h2><button type="button" className="account-open" title="Открыть обзор счёта" onClick={() => openAccountOverview(a.id)}>{a.name}</button></h2>
                     {canManage && <button type="button" className="account-rename" aria-label="Переименовать счёт" title="Переименовать счёт" disabled={busy} onClick={async () => { const name = prompt("Новое название счёта", a.name)?.trim(); if (name && name !== a.name) await mutate((state) => { state.accounts.find((item) => item.id === a.id)!.name = name; }); }}><Pencil size={17} aria-hidden="true" /></button>}
                   </div>
                   <small>Владелец: {syncSession?.space ? syncSession.space.members.find((member) => member.userId === syncSession.space?.ownerId)?.displayName ?? "глава семьи" : syncSession?.user.displayName ?? "вы"}</small>
@@ -739,9 +714,9 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
                       {Object.keys(s.rates).map((code) => <option key={code}>{code}</option>)}
                     </select>
                   </label>
-                  <strong>{fmt(balance(s, a), a.currency)}</strong>
+                  <strong>{fmt(index.balances.get(a.id)!, a.currency)}</strong>
                   <p>Начальный баланс: {fmt(a.opening, a.currency)}</p>
-                  <div className="account-card-bottom"><small>В сводке: {fmt(rub(s, balance(s, a), a.currency))}</small>
+                  <div className="account-card-bottom"><small>В сводке: {fmt(rub(s, index.balances.get(a.id)!, a.currency))}</small>
                     <div className="account-quick-actions">
                       <button type="button" aria-label={`Добавить расход со счёта ${a.name}`} title="Добавить расход" onClick={() => openForAccount("expense", a.id)}><Minus size={20} /></button>
                       <button type="button" aria-label={`Добавить доход на счёт ${a.name}`} title="Добавить доход" onClick={() => openForAccount("income", a.id)}><Plus size={20} /></button>

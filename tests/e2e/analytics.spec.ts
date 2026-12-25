@@ -18,7 +18,56 @@ test("аналитика: категории, дни, месяцы, годы, с
   await page.locator('input[accept=".json,application/json"]').setInputFiles({ name: "analytics.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(s)) });
   await expect(page.getByRole("status")).toContainText("восстановлена");
   await page.getByRole("button", { name: "Аналитика", exact: true }).click();
-  await page.getByLabel("Месяц целиком").fill("2026-10");
+  const filters = page.getByRole("region", { name: "Фильтры аналитики" });
+  const primary = filters.getByRole("button", { name: /^Основной период/ });
+  const comparison = filters.getByRole("button", { name: /^Период сравнения/ });
+  const calendar = (label: string) => filters.getByRole("group", { name: "Календарь: " + label });
+  const showMonth = async (label: string, year: number, month: number) => {
+    await calendar(label).getByLabel("Год календаря").selectOption(String(year));
+    await calendar(label).getByLabel("Месяц календаря").selectOption(String(month));
+  };
+  const day = (label: string, date: string) => calendar(label).locator(`button[data-date="${date}"]`);
+  const wholeMonth = async (year: number, month: number) => {
+    await primary.click();
+    await showMonth("Основной период", year, month);
+    await calendar("Основной период").getByRole("button", { name: "Весь месяц" }).click();
+  };
+  await primary.click();
+  await showMonth("Основной период", 2026, 10);
+  if (page.viewportSize()!.width <= 650) {
+    expect(await calendar("Основной период").evaluate(el => {
+      const field = el.getBoundingClientRect(), grid = el.closest(".analytics-fields")!.getBoundingClientRect();
+      return field.left >= grid.left - 1 && field.right <= grid.right + 1 && el.scrollWidth <= el.clientWidth + 1;
+    })).toBe(true);
+  }
+  await calendar("Основной период").getByRole("button", { name: "Весь месяц" }).click();
+  await expect(primary).toContainText("01.10.2026 — 31.10.2026");
+  await expect(filters.locator(".comparison-range")).toContainText("01.09.2026 — 30.09.2026");
+
+  // A first tap does not change the report; a second, earlier date normalizes the range.
+  await primary.click();
+  await day("Основной период", "2026-10-01").click();
+  await expect(primary).toContainText("01.10.2026 — 31.10.2026");
+  await expect(page.getByTestId("analytics-total")).toHaveText("600,00 ₽");
+  await showMonth("Основной период", 2026, 9);
+  await day("Основной период", "2026-09-01").click();
+  await expect(primary).toContainText("01.09.2026 — 01.10.2026");
+  await expect(page.getByTestId("analytics-total")).toHaveText("200,00 ₽");
+  await primary.click();
+  await day("Основной период", "2026-09-02").click();
+  await calendar("Основной период").getByRole("button", { name: "Отмена" }).click();
+  await expect(primary).toContainText("01.09.2026 — 01.10.2026");
+  await wholeMonth(2026, 10);
+  await filters.getByLabel("Сравнение", { exact: true }).selectOption("custom");
+  await expect(comparison).toContainText("01.09.2026 — 30.09.2026");
+  await comparison.click();
+  await day("Период сравнения", "2026-09-30").click();
+  await day("Период сравнения", "2026-09-01").click();
+  await expect(comparison).toContainText("01.09.2026 — 30.09.2026");
+  await wholeMonth(2026, 11);
+  await expect(comparison).toContainText("01.09.2026 — 30.09.2026");
+  await wholeMonth(2026, 10);
+  await filters.getByLabel("Сравнение", { exact: true }).selectOption("month");
   await page.getByRole("button", { name: "Снять выбор", exact: true }).click();
   await page.getByRole("checkbox", { name: "Еда", exact: true }).check();
   await page.getByRole("checkbox", { name: "Рестораны", exact: true }).check();
@@ -49,6 +98,12 @@ test("аналитика: категории, дни, месяцы, годы, с
   await expect(category).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator(".category-details:visible")).toContainText("15.10.2026");
   await expect(page.locator(".category-details:visible .category-periods section").first()).toContainText("Период сравнения");
+  if (page.viewportSize()!.width <= 650) {
+    const table = page.locator(".analytics-table-wrap");
+    expect(await table.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await expect(page.locator(".mobile-cell-label:visible").first()).toHaveText("Сравнение");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
   await category.click();
   await expect(page.locator(".category-details:visible")).toHaveCount(0);
   await page.getByLabel("Тип операций").selectOption("income");
@@ -64,14 +119,22 @@ test("аналитика: категории, дни, месяцы, годы, с
   await page.locator(".chart-periods button").first().click();
   await expect(page.getByTestId("analytics-change")).toContainText("500%");
   await page.getByRole("combobox", { name: "Разрез", exact: true }).selectOption("year");
-  await page.getByLabel("Начало периода", { exact: true }).fill("2025-01-01");
-  await page.getByLabel("Конец периода", { exact: true }).fill("2026-12-31");
+  await primary.click();
+  await showMonth("Основной период", 2025, 1);
+  await day("Основной период", "2025-01-01").click();
+  await showMonth("Основной период", 2026, 12);
+  await day("Основной период", "2026-12-31").click();
   await expect(page.locator(".current-column")).toHaveCount(2);
   await expect(page.getByTestId("analytics-total")).toHaveText("900,00 ₽");
   await page.getByRole("combobox", { name: "Валюта аналитики", exact: true }).selectOption("USD");
   await expect(page.getByTestId("analytics-total")).toContainText("$");
-  await page.getByLabel("Начало периода", { exact: true }).fill("2027-01-01");
-  await expect(page.locator(".analytics-page [role=alert]")).toContainText("начало не позже");
+  await primary.click();
+  await showMonth("Основной период", 2027, 1);
+  await day("Основной период", "2027-01-01").click();
+  await showMonth("Основной период", 2026, 12);
+  await day("Основной период", "2026-12-31").click();
+  await expect(primary).toContainText("31.12.2026 — 01.01.2027");
+  await expect(page.locator(".analytics-page [role=alert]")).toHaveCount(0);
   await page.getByRole("button", { name: "Обзор", exact: true }).click();
   await page.getByLabel("Месяц", { exact: true }).fill("2026-10");
   await page.locator(".legend button").filter({ hasText: "Еда" }).focus();

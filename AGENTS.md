@@ -26,9 +26,11 @@ src/
   syncEvents.ts           foreground change stream and reconnection
   financialSync.ts        snapshot exchange, versions and automatic merge
   App.tsx                 app shell, navigation, overview/accounts/settings, editors
+  overviewModel.ts       indexed account balances, overview totals and history groups
   model.ts                re-export of shared server/src/financialModel.ts
   store.ts                Dexie IndexedDB load/change/restore transactions
   Analytics.tsx           analytics UI and comparative histogram
+  DateRangePicker.tsx     shared two-tap analytics range calendar
   analyticsModel.ts       pure expense aggregation/date-range logic
   analytics.css           analytics-only styles
   CategoryAppearance.tsx  category icon registry and visual picker

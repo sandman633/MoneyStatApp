@@ -1,11 +1,20 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import "./analytics.css";
 import { BarChart3 } from "lucide-react";
 import { today, type State, type Category } from "./model";
 import { categoryIcons } from "./CategoryAppearance";
-import { changeText, expenseReport, monthRange, shiftRange, validRange, type Bucket, type DateRange, type Grain } from "./analyticsModel";
+import DateRangePicker from "./DateRangePicker";
+import { changeText, expenseReport, monthRange, shiftRange, type Bucket, type DateRange, type Grain } from "./analyticsModel";
 
-const money = (n: number, currency: string) => new Intl.NumberFormat("ru-RU", { style: "currency", currency }).format(n / 100);
+const currencyFormats = new Map<string, Intl.NumberFormat>();
+function money(n: number, currency: string) {
+  let formatter = currencyFormats.get(currency);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat("ru-RU", { style: "currency", currency });
+    currencyFormats.set(currency, formatter);
+  }
+  return formatter.format(n / 100);
+}
 const rangeText = (r: DateRange) => `${r.start.split("-").reverse().join(".")} — ${r.end.split("-").reverse().join(".")}`;
 function Histogram({ report, previous, range, reference, categories, currency, max, kind }: {
   report: ReturnType<typeof expenseReport>; previous?: ReturnType<typeof expenseReport>;
@@ -40,10 +49,10 @@ function Histogram({ report, previous, range, reference, categories, currency, m
   return <section className="panel analytics-chart" onKeyDown={(e) => { if (e.key === "Escape") setActive(null); }}>
     <h2>{title}{previous ? " · сравнение периодов" : ""}</h2>
     <div className="chart-periods" onMouseLeave={() => setActive(null)}>
-      {previous && <button type="button" className="previous-period" onMouseEnter={() => setActive("total")} onFocus={() => setActive("total")} onBlur={() => setActive(null)} onClick={() => setActive("total")}><i />Сравнение · {rangeText(reference)}<b>{money(previous.total, currency)}</b></button>}
-      <button type="button" onMouseEnter={() => setActive("total")} onFocus={() => setActive("total")} onBlur={() => setActive(null)} onClick={() => setActive("total")}><i />Текущий период · {rangeText(range)}<b>{money(report.total, currency)}</b></button>
+      {previous && <button type="button" className="previous-period" onPointerEnter={(event) => { if (event.pointerType !== "touch") setActive("total"); }} onFocus={() => setActive("total")} onBlur={() => setActive(null)} onClick={() => setActive("total")}><i />Сравнение · {rangeText(reference)}<b>{money(previous.total, currency)}</b></button>}
+      <button type="button" onPointerEnter={(event) => { if (event.pointerType !== "touch") setActive("total"); }} onFocus={() => setActive("total")} onBlur={() => setActive(null)} onClick={() => setActive("total")}><i />Основной период · {rangeText(range)}<b>{money(report.total, currency)}</b></button>
     </div>
-    <p className="help">{currency} · 0 — {money(max, currency)}{previous ? " · Сравнение слева, текущий период справа. Столбцы сопоставлены по порядку внутри периодов" : ""}</p>
+    <p className="help">{currency} · 0 — {money(max, currency)}{previous ? " · Сравнение слева, основной период справа. Столбцы сопоставлены по порядку внутри периодов" : ""}</p>
     <div className="histogram-canvas" onMouseLeave={() => setActive(null)} onKeyDown={(e) => { if (e.key === "Escape") setActive(null); }}>
     {active !== null && <div className="histogram-detail" role="tooltip" aria-live="polite">
       {active === "total" ? <><b>Итого за периоды</b>{previous && <span>{rangeText(reference)}: {money(previous.total, currency)} · {previous.count} операций</span>}<span>{rangeText(range)}: {money(report.total, currency)} · {report.count} операций</span>
@@ -60,7 +69,7 @@ function Histogram({ report, previous, range, reference, categories, currency, m
         {Array.from({ length: count }, (_, index) => <div className="histogram-pair" key={index}>
           <div className="histogram-pair-bars">
             {[...(previous ? [previous.buckets[index]] : []), buckets[index]].map((b, side) => b ? <button type="button" className={`histogram-column ${previous && side === 0 ? "previous-column" : "current-column"}`} key={side} aria-label={`${previous && side === 0 ? "Сравнение, " : ""}${b.key}: ${money(b.total, currency)}, операций: ${b.count}`}
-              aria-pressed={active === index} onMouseEnter={() => setActive(index)} onFocus={() => setActive(index)} onBlur={() => setActive(null)} onClick={() => setActive(index)}>
+              aria-pressed={active === index} onPointerEnter={(event) => { if (event.pointerType !== "touch") setActive(index); }} onFocus={() => setActive(index)} onBlur={() => setActive(null)} onClick={() => setActive(index)}>
               <span className="histogram-track">{stack(b)}</span>
             </button> : <span className="histogram-missing" key={side} aria-label="Нет соответствующей даты" />)}
           </div>
@@ -84,40 +93,46 @@ export default function Analytics({ state }: { state: State }) {
   const [account, setAccount] = useState("all");
   const [currency, setCurrency] = useState("RUB");
   const [compare, setCompare] = useState("month");
-  const [custom, setCustom] = useState<DateRange>(() => shiftRange(monthRange(currentMonth), -1));
-  const categories = state.categories.filter((c) => c.kind === kind);
-  const selected = categories.filter((c) => chosen === null || chosen.includes(c.id));
-  const ids = selected.map((c) => c.id);
+  const [custom, setCustom] = useState<DateRange | null>(null);
+  const [openPicker, setOpenPicker] = useState<"primary" | "comparison" | null>(null);
+  const categories = useMemo(() => state.categories.filter(c => c.kind === kind), [state.categories, kind]);
+  const selected = useMemo(() => categories.filter(c => chosen === null || chosen.includes(c.id)), [categories, chosen]);
+  const ids = useMemo(() => selected.map(c => c.id), [selected]);
   const displayCurrency = Object.hasOwn(state.rates, currency) ? currency : "RUB";
-  let report: ReturnType<typeof expenseReport> | undefined;
-  let previous: ReturnType<typeof expenseReport> | undefined;
-  let reference = custom;
-  let error = "";
-  try {
-    report = expenseReport(state, range, grain, ids, account, displayCurrency, kind);
-    if (compare !== "none") {
-      reference = compare === "custom" ? custom : shiftRange(range, compare === "year" ? -12 : -1);
-      previous = expenseReport(state, reference, grain, ids, account, displayCurrency, kind);
-    }
-  } catch (e) { error = e instanceof Error ? e.message : "Проверьте период."; }
-  const max = Math.max(0, ...(report?.buckets.map((b) => b.total) ?? []), ...(previous?.buckets.map((b) => b.total) ?? []));
+  const { report, previous, reference, error, max } = useMemo(() => {
+    let report: ReturnType<typeof expenseReport> | undefined;
+    let previous: ReturnType<typeof expenseReport> | undefined;
+    let reference = custom ?? range;
+    let error = "";
+    try {
+      if (compare !== "none") {
+        reference = compare === "custom" ? custom ?? shiftRange(range, -1) : shiftRange(range, compare === "year" ? -12 : -1);
+      }
+      report = expenseReport(state, range, grain, ids, account, displayCurrency, kind);
+      if (compare !== "none") {
+        previous = expenseReport(state, reference, grain, ids, account, displayCurrency, kind);
+      }
+    } catch (e) { error = e instanceof Error ? e.message : "Проверьте период."; }
+    const max = Math.max(0, ...(report?.buckets.map(b => b.total) ?? []), ...(previous?.buckets.map(b => b.total) ?? []));
+    return { report, previous, reference, error, max };
+  }, [state, range, grain, ids, account, displayCurrency, kind, compare, custom]);
   function toggle(id: string) {
     setChosen(ids.includes(id) ? ids.filter((v) => v !== id) : [...ids, id]);
   }
   return <div className="analytics-page">
     <section className="panel analytics-filters" aria-label="Фильтры аналитики">
       <div className="analytics-fields">
-        <label>Тип операций<select value={kind} onChange={(e) => { setKind(e.target.value as "expense" | "income"); setChosen(null); setExpanded([]); }}><option value="expense">Расходы</option><option value="income">Доходы</option></select></label>
-        <label>Месяц целиком<input type="month" value={validRange(range) && range.start.endsWith("-01") && range.end === monthRange(range.start.slice(0, 7)).end ? range.start.slice(0, 7) : ""} onChange={(e) => e.target.value && setRange(monthRange(e.target.value))} /></label>
-        <label>Начало периода<input type="date" value={range.start} onChange={(e) => setRange({ ...range, start: e.target.value })} /></label>
-        <label>Конец периода<input type="date" value={range.end} onChange={(e) => setRange({ ...range, end: e.target.value })} /></label>
+        <label className="analytics-wide">Тип операций<select value={kind} onChange={(e) => { setKind(e.target.value as "expense" | "income"); setChosen(null); setExpanded([]); }}><option value="expense">Расходы</option><option value="income">Доходы</option></select></label>
+        <DateRangePicker label="Основной период" value={range} open={openPicker === "primary"}
+          onToggle={() => setOpenPicker(openPicker === "primary" ? null : "primary")}
+          onChange={value => { setRange(value); setOpenPicker(null); }} onClose={() => setOpenPicker(null)} />
         <label>Разрез<select value={grain} onChange={(e) => setGrain(e.target.value as Grain)}><option value="day">Дни</option><option value="month">Месяцы</option><option value="year">Годы</option></select></label>
         <label>Счёт аналитики<select value={account} onChange={(e) => setAccount(e.target.value)}><option value="all">Все счета</option>{state.accounts.map((a) => <option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}</select></label>
         <label>Валюта аналитики<select value={displayCurrency} onChange={(e) => setCurrency(e.target.value)}>{Object.keys(state.rates).map((c) => <option key={c}>{c}</option>)}</select></label>
       </div>
       <div className="analytics-presets">
-        <button onClick={() => setRange(monthRange(currentMonth))}>Этот месяц</button>
-        <button onClick={() => { setRange({ start: today().slice(0, 4) + "-01-01", end: today().slice(0, 4) + "-12-31" }); setGrain("month"); }}>Этот год</button>
+        <button onClick={() => { setRange(monthRange(currentMonth)); setOpenPicker(null); }}>Этот месяц</button>
+        <button onClick={() => { setRange({ start: today().slice(0, 4) + "-01-01", end: today().slice(0, 4) + "-12-31" }); setGrain("month"); setOpenPicker(null); }}>Этот год</button>
         <small>Даты без записанных операций показаны нулевыми столбцами. Прогноз не рассчитывается.</small>
       </div>
       <fieldset className="analytics-categories"><legend>Категории {noun} · {ids.length} из {categories.length}</legend>
@@ -127,8 +142,11 @@ export default function Analytics({ state }: { state: State }) {
         </label>; })}</div>
       </fieldset>
       <div className="analytics-fields">
-        <label>Сравнение<select value={compare} onChange={(e) => setCompare(e.target.value)}><option value="none">Без сравнения</option><option value="month">С месяцем ранее</option><option value="year">С годом ранее</option><option value="custom">Другой период</option></select></label>
-        {compare === "custom" && <><label>Начало сравнения<input type="date" value={custom.start} onChange={(e) => setCustom({ ...custom, start: e.target.value })} /></label><label>Конец сравнения<input type="date" value={custom.end} onChange={(e) => setCustom({ ...custom, end: e.target.value })} /></label></>}
+        <label className="analytics-wide">Сравнение<select value={compare} onChange={(e) => { setCompare(e.target.value); setOpenPicker(null); }}><option value="none">Без сравнения</option><option value="month">С месяцем ранее</option><option value="year">С годом ранее</option><option value="custom">Другой период</option></select></label>
+        {compare === "custom" ? <DateRangePicker label="Период сравнения" value={reference} open={openPicker === "comparison"}
+          onToggle={() => setOpenPicker(openPicker === "comparison" ? null : "comparison")}
+          onChange={value => { setCustom(value); setOpenPicker(null); }} onClose={() => setOpenPicker(null)} />
+          : compare !== "none" && <p className="analytics-wide comparison-range">Период сравнения: <b>{rangeText(reference)}</b></p>}
       </div>
       <p className="help">{title}. Переводы и начальные остатки не учитываются. Все суммы, включая прошлые периоды, рассчитаны по текущим курсам.</p>
     </section>
@@ -141,13 +159,13 @@ export default function Analytics({ state }: { state: State }) {
       </div>
       {!report.count && <p className="notice"><BarChart3 size={18} /> За выбранный период {noun} нет.</p>}
       <Histogram key={`${kind}-${range.start}-${range.end}-${reference.start}-${reference.end}-${grain}-${compare}`} report={report} previous={previous} range={range} reference={reference} categories={selected} currency={displayCurrency} max={max} kind={kind} />
-      <section className="panel"><h2>По категориям</h2><div className="analytics-table-wrap"><table className="analytics-table"><thead><tr><th>Категория</th>{previous && <th>Период сравнения</th>}<th>{title} · текущий период</th><th>Операций</th>{previous && <th>Изменение</th>}</tr></thead><tbody>
+      <section className="panel"><h2>По категориям</h2><div className="analytics-table-wrap"><table className="analytics-table"><thead><tr><th>Категория</th>{previous && <th>Период сравнения</th>}<th>{title} · основной период</th><th>Операций</th>{previous && <th>Изменение</th>}</tr></thead><tbody>
         {selected.map((c) => {
           const current = report.categories[c.id] ?? { total: 0, count: 0, entries: [] }, before = previous?.categories[c.id]?.total ?? 0;
           const open = expanded.includes(c.id);
-          return <Fragment key={c.id}><tr><th scope="row"><button type="button" className="category-toggle" aria-expanded={open} aria-controls={"category-details-" + c.id} onClick={() => setExpanded(open ? expanded.filter((id) => id !== c.id) : [...expanded, c.id])}><span aria-hidden="true">{open ? "▾" : "▸"}</span><i style={{ background: c.color }} />{c.name}</button></th>{previous && <td>{money(before, displayCurrency)}</td>}<td>{money(current.total, displayCurrency)}</td><td>{current.count}</td>{previous && <td>{changeText(current.total, before, displayCurrency, kind)}</td>}</tr>
+          return <Fragment key={c.id}><tr><th scope="row"><button type="button" className="category-toggle" aria-expanded={open} aria-controls={"category-details-" + c.id} onClick={() => setExpanded(open ? expanded.filter((id) => id !== c.id) : [...expanded, c.id])}><span aria-hidden="true">{open ? "▾" : "▸"}</span><i style={{ background: c.color }} />{c.name}</button></th>{previous && <td><span className="mobile-cell-label" aria-hidden="true">Сравнение</span>{money(before, displayCurrency)}</td>}<td><span className="mobile-cell-label" aria-hidden="true">Основной период</span>{money(current.total, displayCurrency)}</td><td><span className="mobile-cell-label" aria-hidden="true">Операций</span>{current.count}</td>{previous && <td><span className="mobile-cell-label" aria-hidden="true">Изменение</span>{changeText(current.total, before, displayCurrency, kind)}</td>}</tr>
             <tr hidden={!open} id={"category-details-" + c.id}><td colSpan={previous ? 5 : 3} className="category-details">
-              {open && <div className="category-periods">{[...(previous ? [{ label: "Период сравнения", data: previous.categories[c.id] }] : []), { label: "Текущий период", data: current }].map(({ label, data }) => <section key={label}><h3>{label}</h3>{!data?.count ? <p>Операций нет.</p> : <ul className="category-entries">{[...data.entries].sort((a, b) => b.entry.date.localeCompare(a.entry.date)).map(({ entry, amount }) => {
+              {open && <div className="category-periods">{[...(previous ? [{ label: "Период сравнения", data: previous.categories[c.id] }] : []), { label: "Основной период", data: current }].map(({ label, data }) => <section key={label}><h3>{label}</h3>{!data?.count ? <p>Операций нет.</p> : <ul className="category-entries">{[...data.entries].sort((a, b) => b.entry.date.localeCompare(a.entry.date)).map(({ entry, amount }) => {
                 const source = state.accounts.find((a) => a.id === entry.accountId)!;
                 return <li key={entry.id}><time dateTime={entry.date}>{entry.date.split("-").reverse().join(".")}</time><span>{source.name}<small>{entry.note || "Без заметки"}</small></span><span><b>{money(amount, displayCurrency)}</b>{source.currency !== displayCurrency && <small>{money(entry.amount, source.currency)}</small>}</span></li>;
               })}</ul>}</section>)}</div>}

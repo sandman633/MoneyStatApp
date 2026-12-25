@@ -72,3 +72,20 @@ export function changeText(current: number, previous: number, currency: string, 
   if (!previous) return `Ранее ${kind === "income" ? "доходов" : "расходов"} не было · +${money}`;
   return `${delta > 0 ? "Больше" : "Меньше"} на ${money} (${(Math.abs(delta) / previous * 100).toLocaleString("ru-RU", { maximumFractionDigits: 1 })}%)`;
 }
+
+// A two-tap selection commits both inclusive endpoints at once, in chronological order.
+export function orderedRange(first: string, second: string): DateRange {
+  const range = first <= second ? { start: first, end: second } : { start: second, end: first };
+  if (!validRange(range)) throw Error("Выберите корректные даты.");
+  return range;
+}
+
+export function calendarMonth(month: string) {
+  const range = monthRange(month);
+  const blanks = (date(range.start).getUTCDay() + 6) % 7; // Monday first
+  const days = Number(range.end.slice(-2));
+  return {
+    blanks,
+    dates: Array.from({ length: days }, (_, i) => month + "-" + String(i + 1).padStart(2, "0")),
+  };
+}

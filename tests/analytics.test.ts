@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { initialState } from "../src/model";
-import { expenseReport, monthRange, shiftRange, changeText } from "../src/analyticsModel";
+import { expenseReport, monthRange, shiftRange, changeText, orderedRange, calendarMonth } from "../src/analyticsModel";
 
 describe("аналитика расходов", () => {
   it("группирует выбранные категории, валюты и нулевые дни, исключая переводы и доходы", () => {
@@ -67,4 +67,22 @@ it("доходы и детализация учитывают период, сч
   expect(expenseReport(s, range, "day", [], "all", "RUB", "income").count).toBe(0);
   expect(changeText(100, 0, "RUB", "income")).toContain("Ранее доходов не было");
   expect(JSON.stringify(s)).toBe(snapshot);
+});
+
+describe("календарь диапазона", () => {
+  it("упорядочивает два нажатия даже между месяцами и годами", () => {
+    expect(orderedRange("2026-10-01", "2026-09-01")).toEqual({ start: "2026-09-01", end: "2026-10-01" });
+    expect(orderedRange("2027-01-01", "2026-12-31")).toEqual({ start: "2026-12-31", end: "2027-01-01" });
+    expect(orderedRange("2026-09-01", "2026-10-01")).toEqual({ start: "2026-09-01", end: "2026-10-01" });
+    expect(orderedRange("2026-10-01", "2026-10-01")).toEqual({ start: "2026-10-01", end: "2026-10-01" });
+    expect(() => orderedRange("2026-02-29", "2026-03-01")).toThrow();
+  });
+  it("учитывает понедельник, високосный февраль и длину месяца", () => {
+    expect(calendarMonth("2028-02").blanks).toBe(1);
+    expect(calendarMonth("2028-02").dates.at(-1)).toBe("2028-02-29");
+    expect(calendarMonth("2028-02").dates).toHaveLength(29);
+    expect(calendarMonth("2027-02").blanks).toBe(0);
+    expect(calendarMonth("2027-02").dates).toHaveLength(28);
+    expect(calendarMonth("2026-12").dates).toHaveLength(31);
+  });
 });
