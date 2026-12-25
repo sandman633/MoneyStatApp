@@ -129,7 +129,7 @@ export default function FamilyPanel({ session, onSpace }: { session: AuthSession
       </select></label>
       <button disabled={busy} onClick={() => void action(async () => {
         await syncSpaces();
-        const personal = await fetch(`${session.server}/v1/sync`, { headers: { Authorization: `Bearer ${session.token}` } });
+        const personal = await fetch(`${session.server}/v1/sync`, { headers: { Authorization: `Bearer ${session.token}`, "X-MoneyStat-Schedule-Intervals": "1" } });
         if (!personal.ok) throw Error("Не удалось прочитать личные счета.");
         const response = direction === "to-family" ? await personal.json() : await familyRequest(session, `/${ownerSpace.id}/sync`);
         const list = response.snapshot?.state.accounts ?? []; setAccounts(list); setAccountId(list[0]?.id ?? "");

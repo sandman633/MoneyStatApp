@@ -1,4 +1,4 @@
-import { withRules, type MonthlyRule, type SyncState as State } from "./monthlyRules.js";
+import { advancePastMonth, ruleInterval, withRules, type MonthlyRule, type SyncState as State } from "./monthlyRules.js";
 import { validate } from "./financialModel.js";
 
 export interface Snapshot { revision: number; state: State; updatedAt: string; entryAuthors?: Record<string, string>; accountOwners?: Record<string, string> }
@@ -55,8 +55,7 @@ export function mergeStates(base: State, local: State, remote: State): State {
     }
     const selected = old && edited(old, left) ? left : right;
     const through = [left.postedThrough, right.postedThrough].sort().filter(Boolean).pop();
-    const nextMonth = through && selected.nextMonth <= through
-      ? (left.postedThrough === through ? left.nextMonth : right.nextMonth) : selected.nextMonth;
+    const nextMonth = through ? advancePastMonth(selected.nextMonth, through, ruleInterval(selected)) : selected.nextMonth;
     rules.push({ ...selected, nextMonth, ...(through ? { postedThrough: through } : {}) });
   }
   const known = new Set(base.entries.map(e => e.id));

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 
-test("один автоплатёж на месяц при одновременном запуске двух офлайн-клиентов", async ({ page, browser, request }, info) => {
+test("один автоплатёж на срок при одновременном запуске двух офлайн-клиентов", async ({ page, browser, request }, info) => {
   const api = "http://127.0.0.1:8080";
   const email = `monthly-${info.project.name}-${Date.now()}@example.com`;
   const password = "a sufficiently long sync password";
@@ -28,13 +28,13 @@ test("один автоплатёж на месяц при одновремен�
     const clients = [page, second];
     const click = (p: Page, name: string) => p.getByRole("button", { name, exact: true }).click();
     const snapshot = async () => (await (await request.get(`${api}/v1/sync`, {
-      headers: { Authorization: `Bearer ${login.token}` },
+      headers: { Authorization: `Bearer ${login.token}`, "X-MoneyStat-Schedule-Intervals": "1" },
     })).json()).snapshot;
     await Promise.all(clients.map(p => click(p, "Счета")));
     await click(page, "Новый автоплатёж");
     const panel = page.locator(".recurring");
-    await panel.getByLabel("Тип операции").selectOption("income");
-    await panel.getByRole("combobox", { name: "Счёт", exact: true }).selectOption({ index: 1 });
+    await panel.getByRole("combobox", { name: "Куда", exact: true }).selectOption({ index: 1 });
+    await panel.getByLabel("Периодичность").selectOption("6");
     await panel.getByLabel("Категория").selectOption({ index: 1 });
     await panel.getByLabel("Сумма · RUB").fill("100");
     await panel.getByLabel("Число месяца").fill("15");
@@ -63,14 +63,15 @@ test("один автоплатёж на месяц при одновремен�
     expect(first.state.entries).toHaveLength(1);
     expect(first.state.entries[0].id).toBe(`monthly:${rule.id}:2027-01`);
     expect(first.state.monthlyRules).toBeUndefined();
-    expect(first.monthlyRules[0].nextMonth).toBe("2027-02");
+    expect(first.monthlyRules[0].nextMonth).toBe("2027-07");
+    expect(first.monthlyRules[0].intervalMonths).toBe(6);
     await Promise.all(clients.map(async p => {
-      await p.clock.setFixedTime(new Date(2027, 2, 20, 12));
+      await p.clock.setFixedTime(new Date(2028, 0, 20, 12));
       await p.reload();
       await expect(p.locator(".balance-card strong")).toContainText("300,00");
       await expect(p.locator(".account-notice")).toHaveText("Синхронизировано с сервером.");
       await click(p, "Счета");
-      await expect(p.locator(".recurring")).toContainText("15.04.2027");
+      await expect(p.locator(".recurring")).toContainText("15.07.2028");
     }));
     await expect.poll(async () => (await snapshot()).state.entries.length).toBe(3);
     second.once("dialog", dialog => dialog.accept());

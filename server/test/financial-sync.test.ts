@@ -78,6 +78,27 @@ test("sync API requires a verified session, validates snapshots and isolates acc
     assert.equal(legacy.state.monthlyRules, undefined);
     assert.equal((await write(2, [])).status, 409);
     assert.deepEqual((await (await write(3, [])).json()).snapshot.monthlyRules, []);
+    const extended = { ...rule, intervalMonths: 6 };
+    const newHeaders = { ...headers("a"), "X-MoneyStat-Schedule-Intervals": "1" };
+    const writeNew = (revision: number, monthlyRules?: unknown[]) => fetch(url, {
+      method: "POST", headers: newHeaders, body: JSON.stringify({ revision, state: valid, monthlyRules }),
+    });
+    assert.equal((await writeNew(4, [{ ...rule, intervalMonths: 4 }])).status, 400);
+    assert.equal((await write(4, [extended])).status, 426);
+    const created = await (await writeNew(4, [extended])).json();
+    assert.equal(created.scheduleIntervals, true);
+    assert.equal(created.snapshot.revision, 5);
+    assert.deepEqual(created.snapshot.monthlyRules, [extended]);
+    // Do not hand incompatible schedules to old clients, including stale POST conflicts.
+    assert.equal((await fetch(url, { headers: headers("a") })).status, 426);
+    assert.equal((await write(4, [rule])).status, 426);
+    assert.equal((await write(5, [])).status, 426);
+    const exact = await (await fetch(url, { headers: newHeaders })).json();
+    assert.deepEqual(exact.snapshot.monthlyRules, [extended]);
+    assert.equal(exact.snapshot.revision, 5);
+    assert.equal((await writeNew(5, [])).status, 200);
+    assert.equal((await fetch(url, { headers: headers("a") })).status, 200);
+
   } finally {
     server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(directory, { recursive: true, force: true });

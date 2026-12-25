@@ -3,6 +3,7 @@ import { AuthError } from "./auth-security.js";
 import type { AuthUser } from "./auth-store.js";
 import type { FamilyMember, FamilySummary } from "./familyTypes.js";
 import { initialState, validate, type State } from "./financialModel.js";
+import { requireIntervalSupport } from "./scheduleCompatibility.js";
 import { checkedRules, withRules } from "./monthlyRules.js";
 import { same, type Snapshot } from "./syncModel.js";
 import { randomToken, sha256 } from "./security.js";
@@ -11,7 +12,7 @@ interface Family { id: string; name: string; ownerId: string; snapshot: Snapshot
 interface Invite { id: string; familyId: string; hash: string; expiresAt: number; revoked: boolean; consumedBy?: string }
 export interface FamilyBook { families: Family[]; members: FamilyMember[]; invites: Invite[]; deletedIds: string[]; receipts: Record<string, { actor: string; result: Record<string, unknown> }> }
 export const emptyFamilyBook = (): FamilyBook => ({ families: [], members: [], invites: [], deletedIds: [], receipts: {} });
-export interface FamilyCommand { action: string; familyId?: string; body?: Record<string, unknown> }
+export interface FamilyCommand { action: string; familyId?: string; body?: Record<string, unknown>; supportsIntervals?: boolean }
 const denied = () => new AuthError(403, "Доступ к семье или действию запрещён. Локальные записи сохранены.");
 const digest = (token: string) => sha256(token).toString("hex");
 const nameKey = (kind: string, name: string) => `${kind}:${name.trim().toLowerCase()}`;
@@ -88,10 +89,15 @@ export function executeFamily(book: FamilyBook, user: AuthUser, command: FamilyC
     book.members = book.members.filter((item) => !(item.familyId === target.id && item.userId === memberId));
     return result({ ok: true });
   }
-  if (command.action === "read") return result({ snapshot: requireFamily().snapshot });
+  if (command.action === "read") {
+    const target = requireFamily();
+    if (target.ownerId === user.id) requireIntervalSupport(target.snapshot.state.monthlyRules, command.supportsIntervals !== false);
+    return result({ snapshot: target.snapshot });
+  }
   if (command.action === "write") {
     const target = requireFamily();
     const current = target.snapshot;
+    if (target.ownerId === user.id) requireIntervalSupport(current.state.monthlyRules, command.supportsIntervals !== false);
     if (body.revision !== current.revision) return result({ conflict: true, snapshot: current });
     if (target.ownerId !== user.id && body.monthlyRules !== undefined &&
         !same(body.monthlyRules, current.state.monthlyRules ?? [])) throw denied();
@@ -99,6 +105,7 @@ export function executeFamily(book: FamilyBook, user: AuthUser, command: FamilyC
     if (body.monthlyRules !== undefined) {
       try { rules = checkedRules(body.monthlyRules); }
       catch { throw new AuthError(400, "Некорректное семейное расписание."); }
+      if (target.ownerId === user.id) requireIntervalSupport(rules, command.supportsIntervals !== false);
     }
     if (!body.state || typeof body.state !== "object") throw new AuthError(400, "Нет данных семьи.");
     const next = withRules(structuredClone(body.state) as State, structuredClone(rules));

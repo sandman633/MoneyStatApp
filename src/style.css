@@ -443,9 +443,29 @@ header {
   padding: 4px;
   color: var(--muted);
 }
+.chart-panel.collapsed { align-self: start; }
+.chart-panel .chart-panel-heading { margin-bottom: 12px; }
+.chart-panel.collapsed .chart-panel-heading { margin-bottom: 0; }
+.chart-panel-heading h2 { width: 100%; min-width: 0; }
+.overview-panel-toggle {
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 0;
+  justify-content: space-between;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-weight: inherit;
+}
+.overview-panel-toggle:hover, .overview-panel-toggle:active { box-shadow: none; transform: none; }
+.overview-panel-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.chart-panel-total { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; max-width: 42%; }
+.overview-panel-toggle svg { color: var(--accent); flex: none; }
+.overview-panel-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
 .chart-content {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 25px;
   min-height: 275px;
 }
@@ -485,8 +505,8 @@ header {
 .legend {
   flex: 1;
   min-width: 0;
-  max-height: 290px;
-  overflow: auto;
+  /* The overview itself is the sole vertical scroll container. */
+  overflow: visible;
 }
 .legend button {
   border: 0;
@@ -510,6 +530,8 @@ header {
 .legend-name {
   font-size: 12px;
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .legend-name small {
   display: block;
@@ -519,7 +541,10 @@ header {
 .legend b {
   font-size: 12px;
   font-weight: 550;
-  white-space: nowrap;
+  max-width: 46%;
+  flex-shrink: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 .actions {
   display: flex;
@@ -528,6 +553,7 @@ header {
   padding-top: 22px;
   margin-top: 18px;
 }
+.chart-panel.collapsed .actions { margin-top: 8px; padding-top: 12px; }
 .actions button {
   flex: 1;
   font-weight: 550;
@@ -613,6 +639,13 @@ header {
 .history .panel-heading {
   margin-bottom: 8px;
 }
+.history-panel-heading h2 { flex: 1 1 200px; min-width: 0; }
+.history.collapsed .history-panel-heading { margin-bottom: 6px; }
+.history-collapsed-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.history-collapsed-totals > div { min-width: 0; display: grid; gap: 5px; }
+.history-collapsed-totals strong { font-size: 15px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.history-collapsed-totals .income-total { color: var(--positive); }
+.history-collapsed-totals .expense-total { color: var(--negative); }
 .history-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .history-controls label { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; }
 .history-group > h3 { margin: 16px 0 0; font-size: 12px; }
@@ -1234,6 +1267,7 @@ html:has(.modal[open]), body:has(.modal[open]) { overflow: hidden; overscroll-be
   }
   .chart-content {
     flex-direction: column;
+    align-items: center;
     gap: 18px;
     padding-top: 10px;
   }
@@ -1248,7 +1282,6 @@ html:has(.modal[open]), body:has(.modal[open]) { overflow: hidden; overscroll-be
   }
   .legend {
     width: 100%;
-    max-height: 235px;
   }
   .legend button {
     padding: 7px 1px;
@@ -1378,7 +1411,7 @@ html:has(.modal[open]), body:has(.modal[open]) { overflow: hidden; overscroll-be
   }
 }
 @media (max-width: 720px) {
-  .actions {
+  .actions, .chart-panel.collapsed .actions {
     position: fixed;
     bottom: calc(70px + env(safe-area-inset-bottom, 0px));
     left: 0;

@@ -119,3 +119,29 @@ test("expired invitations cannot add memberships", () => {
   assert.throws(() => executeFamily(book, member, { action: "accept-invite", body: { token: invite.token } }, null, 8 * 86400000), /истекло/);
   assert.equal(book.members.length, 1);
 });
+
+test("periodic schedule compatibility protects the family owner but leaves member ledger access intact", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "moneystat-family-cadence-"));
+  try {
+    const store = await LocalFinancialStore.open(join(directory, "finances.json"));
+    const familyId = ((await store.family(owner, { action: "create", body: { name: "Семья" } })).family as { id: string }).id;
+    const invite = await store.family(owner, { action: "invite", familyId });
+    await store.family(member, { action: "accept-invite", body: { token: invite.token } });
+    const base = (await store.family(owner, { action: "read", familyId })).snapshot as Snapshot;
+    const rule = { ...record(base.state, "annual-income"), currency: "RUB", day: 15,
+      nextMonth: "2027-01", intervalMonths: 12, paused: false };
+    const body = { revision: base.revision, state: base.state, monthlyRules: [rule] };
+    await assert.rejects(store.family(owner, { action: "write", familyId, body, supportsIntervals: false }), /Обновите приложение/);
+    const saved = (await store.family(owner, { action: "write", familyId, body, supportsIntervals: true })).snapshot as Snapshot;
+    await assert.rejects(store.family(owner, { action: "read", familyId, supportsIntervals: false }), /Обновите приложение/);
+    await assert.rejects(store.family(owner, { action: "write", familyId, body: { ...body, revision: saved.revision, monthlyRules: [] }, supportsIntervals: false }), /Обновите приложение/);
+    const visible = (await store.family(member, { action: "read", familyId, supportsIntervals: false })).snapshot as Snapshot;
+    assert.equal(visible.state.monthlyRules, undefined);
+    const state = structuredClone(visible.state);
+    state.entries.push(record(state, "member-operation"));
+    await store.family(member, { action: "write", familyId, supportsIntervals: false, body: { revision: visible.revision, state } });
+    const ownerSnapshot = (await store.family(owner, { action: "read", familyId, supportsIntervals: true })).snapshot as Snapshot;
+    assert.deepEqual(ownerSnapshot.state.monthlyRules, [rule]);
+    assert.equal(ownerSnapshot.state.entries.length, 1);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});

@@ -107,3 +107,82 @@ test.describe("сенсорные выпадающие списки", () => {
     await expect(filter).toHaveCSS("outline-style", "none");
   });
 });
+
+test("весь обзор прокручивается без вложенного скролла; диаграмма и история сворачиваются независимо", async ({ page }) => {
+  const state = initialState();
+  const accountId = state.accounts[0].id;
+  state.accounts.push({ id: "savings", name: "Копилка", opening: 0, currency: "RUB" });
+  const categories = Array.from({ length: 18 }, (_, i) => ({
+    id: "scroll-cat-" + i, name: i === 0 ? "Очень длинное название категории расходов" : "Расходная категория " + i,
+    kind: "expense" as const, color: "#7396d0", icon: "other",
+  }));
+  state.categories.push(...categories);
+  state.entries = categories.map((c, i) => ({
+    id: "scroll-expense-" + i, kind: "expense" as const, accountId, categoryId: c.id, date: "2026-10-04", amount: 10000, note: "",
+  }));
+  state.entries.push(
+    { id: "scroll-income", kind: "income", accountId, categoryId: state.categories.find(c => c.kind === "income")!.id, date: "2026-10-04", amount: 200000, note: "" },
+    { id: "scroll-transfer", kind: "transfer", accountId, toId: "savings", date: "2026-10-04", amount: 50000, received: 50000, note: "" },
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  page.on("dialog", dialog => dialog.accept());
+  await page.locator('input[accept=".json,application/json"]').setInputFiles({ name: "overview-scroll.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(state)) });
+  await page.getByRole("button", { name: "Обзор", exact: true }).click();
+  await page.getByLabel("Месяц", { exact: true }).fill("2026-10");
+
+  const chart = page.locator(".chart-panel");
+  const chartToggle = chart.locator(".overview-panel-toggle");
+  const history = page.locator(".history");
+  const historyToggle = history.locator(".overview-panel-toggle");
+  const legend = chart.locator(".legend");
+  await expect(chartToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(historyToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(legend.getByRole("button")).toHaveCount(18);
+  expect(await legend.evaluate(el => ({
+    overflow: getComputedStyle(el).overflowY,
+    fullHeight: el.scrollHeight <= el.clientHeight + 1,
+    fullWidth: el.scrollWidth <= el.clientWidth + 1,
+  }))).toEqual({ overflow: "visible", fullHeight: true, fullWidth: true });
+  await legend.getByRole("button").first().hover();
+  const before = await page.evaluate(() => window.scrollY);
+  await page.mouse.wheel(0, 340);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before);
+  expect(await legend.evaluate(el => el.scrollTop)).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  await historyToggle.click();
+  await expect(historyToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(history.locator(".entry")).toHaveCount(0);
+  await expect(history.locator(".count")).toHaveText("20");
+  await expect(history.locator(".history-collapsed-totals .income-total")).toHaveText("+2 000,00 ₽");
+  await expect(history.locator(".history-collapsed-totals .expense-total")).toHaveText("−1 800,00 ₽");
+  await expect(chart.locator(".donut")).toBeVisible();
+
+  await chartToggle.click();
+  await expect(chartToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(chart.locator(".donut")).toHaveCount(0);
+  await expect(legend).toHaveCount(0);
+  await expect(chartToggle.locator(".chart-panel-total")).toHaveText("1 800,00 ₽");
+  await expect(chart.getByRole("button", { name: "Расход", exact: true })).toBeVisible();
+  await chart.getByRole("button", { name: "Расход", exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Закрыть", exact: true }).click();
+
+  await chartToggle.click();
+  await expect(legend.getByRole("button")).toHaveCount(18);
+  await expect(historyToggle).toHaveAttribute("aria-expanded", "false");
+  await legend.getByRole("button").first().click();
+  await expect(history.locator(".count")).toHaveText("1");
+  await expect(history.locator(".history-collapsed-totals .income-total")).toHaveText("+0,00 ₽");
+  await expect(history.locator(".history-collapsed-totals .expense-total")).toHaveText("−100,00 ₽");
+  await historyToggle.click();
+  await expect(history.locator(".entry")).toHaveCount(1);
+  await expect(page.getByLabel("Фильтр категорий")).toHaveValue(categories[0].id);
+  await page.getByLabel("Группировка истории").selectOption("category");
+  await history.locator(".history-group-toggle").click();
+  await expect(history.locator(".entry")).toHaveCount(1);
+  await historyToggle.click();
+  await historyToggle.click();
+  await expect(history.locator(".entry")).toHaveCount(1);
+});

@@ -74,3 +74,14 @@ export function groupHistory(s: State, index: OverviewIndex, visible: Entry[], m
   }
   return groups;
 }
+
+// Reuse the same converted subtotals as the history groups, including the
+// current filters but excluding internal transfers from income and expense.
+export function sumHistoryGroups(groups: ReadonlyMap<string, HistoryGroup>) {
+  const totals = { income: 0, expense: 0 };
+  for (const group of groups.values()) {
+    totals.income += group.totals.income;
+    totals.expense += group.totals.expense;
+  }
+  return totals;
+}

@@ -1,18 +1,18 @@
 import { serverUrl, type AuthSession } from "./authClient";
 import { profileStore } from "./store";
 import { mergeStates, same, type Snapshot } from "../server/src/syncModel";
-import { checkedRules, withRules } from "../server/src/monthlyRules";
+import { checkedRules, hasExtendedIntervals, withRules } from "../server/src/monthlyRules";
 import { validate } from "./model";
 
 export class SyncError extends Error {
   constructor(readonly status: number, message: string, readonly code?: string) { super(message); }
 }
-async function request(session: AuthSession, body?: object): Promise<{ status: number; snapshot: Snapshot | null; schedulesSupported: boolean }> {
+async function request(session: AuthSession, body?: object): Promise<{ status: number; snapshot: Snapshot | null; schedulesSupported: boolean; intervalsSupported: boolean }> {
   let response: Response;
   try {
     const path = session.space ? `/v1/families/${encodeURIComponent(session.space.id)}/sync` : "/v1/sync";
     response = await fetch(`${serverUrl(session.server)}${path}`, { cache: "no-store", method: body ? "POST" : "GET", signal: AbortSignal.timeout(20000),
-      headers: { Authorization: `Bearer ${session.token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+      headers: { Authorization: `Bearer ${session.token}`, "X-MoneyStat-Schedule-Intervals": "1", ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
   } catch { throw new SyncError(0, "Нет связи с сервером. Вы временно работаете офлайн. Изменения сохранены и будут синхронизированы при следующем подключении."); }
   const value = await response.json().catch(() => ({}));
   if (!response.ok && response.status !== 409) {
@@ -28,16 +28,18 @@ async function request(session: AuthSession, body?: object): Promise<{ status: n
     validate(snapshot.state);
     snapshot.state = withRules(snapshot.state, checkedRules(snapshot.monthlyRules === undefined ? [] : snapshot.monthlyRules));
   }
-  return { status: response.status, snapshot, schedulesSupported: Array.isArray(snapshot?.monthlyRules) };
+  return { status: response.status, snapshot, schedulesSupported: Array.isArray(snapshot?.monthlyRules), intervalsSupported: value.scheduleIntervals === true };
 }
 
 export async function synchronize(session: AuthSession, store: ReturnType<typeof profileStore>): Promise<void> {
   for (let attempt = 0; attempt < 4; attempt++) {
     const { local, meta } = await store.syncInfo();
-    const { snapshot: remote, schedulesSupported } = await request(session);
+    const { snapshot: remote, schedulesSupported, intervalsSupported } = await request(session);
     if (!meta.consent) throw new SyncError(428, "Подтвердите загрузку прежней базы в аккаунт. После подтверждения обмен будет автоматическим.");
     if (remote && !schedulesSupported && (local.monthlyRules || meta.base?.monthlyRules))
       throw new SyncError(422, "Обновите сервер MoneyStat для синхронизации автоплатежей. Данные сохранены локально.");
+    if (!intervalsSupported && (hasExtendedIntervals(local.monthlyRules) || hasExtendedIntervals(meta.base?.monthlyRules) || hasExtendedIntervals(remote?.state.monthlyRules)))
+      throw new SyncError(426, "Обновите сервер MoneyStat для синхронизации платежей раз в полгода или год. Локальные данные сохранены.");
     let next = local;
     let replace = false;
     if (remote) {

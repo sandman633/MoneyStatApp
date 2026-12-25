@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { balance, convert, initialState, totals, validate, type Entry } from "../src/model";
-import { groupHistory, indexOverview, operationDate, summarizeOverview } from "../src/overviewModel";
+import { groupHistory, indexOverview, operationDate, sumHistoryGroups, summarizeOverview } from "../src/overviewModel";
 
 it("сохраняет балансы, сводку и группировку в разных валютах, включая обе стороны перевода", () => {
   const s = initialState();
@@ -33,6 +33,9 @@ it("сохраняет балансы, сводку и группировку в
         const visible = [...entries].sort((a, b) => b.date.localeCompare(a.date));
         for (const mode of ["date", "category"] as const) {
           const grouped = groupHistory(s, index, visible, mode, accountId, currency);
+          expect(sumHistoryGroups(grouped)).toEqual(totals(s, visible, currency));
+          const filtered = visible.filter(e => e.categoryId === expense);
+          expect(sumHistoryGroups(groupHistory(s, index, filtered, mode, accountId, currency))).toEqual(totals(s, filtered, currency));
           expect([...grouped.values()].flatMap(g => g.entries).map(e => e.id).sort()).toEqual(entries.map(e => e.id).sort());
           for (const group of grouped.values()) {
             expect(group.totals).toEqual(totals(s, group.entries, currency));
@@ -70,4 +73,10 @@ it("не теряет записи при расчёте и группировк
   expect(byDate.size).toBe(31);
   expect([...byDate.values()].reduce((sum, group) => sum + group.entries.length, 0)).toBe(50000);
   expect([...byDate.values()].reduce((sum, group) => sum + group.totals.expense, 0)).toBe(summary.total.expense);
+});
+
+it("пустая свёрнутая история показывает нулевые доходы и расходы", () => {
+  const s = initialState();
+  const grouped = groupHistory(s, indexOverview(s), [], "category", "all", "RUB");
+  expect(sumHistoryGroups(grouped)).toEqual({ income: 0, expense: 0 });
 });

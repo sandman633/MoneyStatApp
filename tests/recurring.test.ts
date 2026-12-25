@@ -3,7 +3,7 @@ import { mergeStates } from "../server/src/syncModel";
 import "fake-indexeddb/auto";
 import { beforeEach, expect, it } from "vitest";
 import { initialState, totals, validate, balance } from "../src/model";
-import { dueDate, firstMonth, nextMonth, postMonthly, type MonthlyRule } from "../src/recurring";
+import { dueDate, firstMonth, nextMonth, paymentKind, postMonthly, updateSchedule, type MonthlyRule } from "../src/recurring";
 import { db, profileStore, runMonthly } from "../src/store";
 
 const key = "device:v1";
@@ -130,4 +130,78 @@ it("изменение расписания во время обмена сох�
   expect(await store.load()).not.toHaveProperty("monthlyRules");
   expect(() => checkedRules([rule, rule])).toThrow();
   expect(() => checkedRules([{ ...rule, day: 0 }])).toThrow();
+});
+
+it("тип операции определяется выбранными счетами, а не отдельным переключателем", () => {
+  expect(paymentKind("", "")).toBe("");
+  expect(paymentKind("card", "")).toBe("expense");
+  expect(paymentKind("", "jar")).toBe("income");
+  expect(paymentKind("card", "jar")).toBe("transfer");
+});
+
+it("полугодовой доход и годовой расход догоняют только плановые даты, в том числе високосные", async () => {
+  const state = await store.load();
+  const income: MonthlyRule = { id: "income-half-year", kind: "income", accountId: "jar", currency: "RUB",
+    categoryId: state.categories.find(c => c.kind === "income")!.id, note: "Проценты", amount: 2000, day: 31,
+    nextMonth: "2027-02", intervalMonths: 6, paused: false };
+  const expense: MonthlyRule = { ...income, id: "expense-year", kind: "expense", accountId: "card",
+    categoryId: state.categories.find(c => c.kind === "expense")!.id, intervalMonths: 12, amount: 1000 };
+  const checked = checkedRules([income, expense]);
+  expect(checked).toEqual([income, expense]);
+  for (const intervalMonths of [0, 2, 4, 13, "6", null]) expect(() => checkedRules([{ ...income, intervalMonths }])).toThrow();
+  expect(nextMonth("2027-08", 6)).toBe("2028-02");
+  await runMonthly(key, undefined, "2027-01-15", { type: "save", rule: income });
+  await runMonthly(key, undefined, "2027-01-15", { type: "save", rule: expense });
+  expect((await runMonthly(key, undefined, "2027-02-27")).count).toBe(0);
+  expect((await runMonthly(key, undefined, "2028-03-01")).count).toBe(5);
+  const updated = await store.load();
+  expect(updated.entries.filter(e => e.kind === "income").map(e => e.date)).toEqual(["2027-02-28", "2027-08-31", "2028-02-29"]);
+  expect(updated.entries.filter(e => e.kind === "expense").map(e => e.date)).toEqual(["2027-02-28", "2028-02-29"]);
+  expect(totals(updated, updated.entries)).toEqual({ income: 6000, expense: 2000 });
+  expect(balance(updated, updated.accounts[0])).toBe(1000000 - 2000);
+  expect(balance(updated, updated.accounts[1])).toBe(6000);
+  const after = await runMonthly(key, undefined, "2028-03-02");
+  expect(after.count).toBe(0);
+  expect(after.rules.map(r => [r.intervalMonths, r.nextMonth])).toEqual([[6, "2028-08"], [12, "2029-02"]]);
+});
+
+it("пауза и возобновление сохраняют фазу полугодовых и годовых платежей", async () => {
+  const state = await store.load();
+  for (const intervalMonths of [6, 12] as const) {
+    const rules: MonthlyRule[] = [{ ...rule, day: 31, nextMonth: "2027-02", paused: true, intervalMonths }];
+    expect(postMonthly(state, rules, "2028-03-01").added).toHaveLength(0);
+    updateSchedule(rules, state, "2028-03-01", { type: "resume", previous: structuredClone(rules[0]) });
+    expect(rules[0].nextMonth).toBe(intervalMonths === 6 ? "2028-08" : "2029-02");
+    expect(postMonthly(state, rules, "2028-03-01").added).toHaveLength(0);
+  }
+  const rules: MonthlyRule[] = [{ ...rule, day: 31, nextMonth: "2027-02", paused: true, intervalMonths: 12 }];
+  updateSchedule(rules, state, "2028-02-29", { type: "resume", previous: structuredClone(rules[0]) });
+  expect(rules[0].nextMonth).toBe("2028-02");
+  expect(postMonthly(state, rules, "2028-02-29").added).toHaveLength(1);
+});
+
+it("два офлайн-устройства не дублируют полугодовой перевод и не сбивают расписание", async () => {
+  const base = withRules(await store.load(), [{ ...rule, intervalMonths: 6 }]);
+  const phone = structuredClone(base), desktop = structuredClone(base);
+  postMonthly(phone, phone.monthlyRules!, "2027-12-06");
+  postMonthly(desktop, desktop.monthlyRules!, "2027-06-06");
+  for (const [left, right] of [[phone, desktop], [desktop, phone]]) {
+    const merged = mergeStates(base, left, right);
+    expect(merged.entries.map(e => e.date).sort()).toEqual(["2026-12-06", "2027-06-06", "2027-12-06"]);
+    expect(merged.monthlyRules![0]).toMatchObject({ intervalMonths: 6, nextMonth: "2028-06", postedThrough: "2027-12" });
+    expect(postMonthly(merged, merged.monthlyRules!, "2028-05-30").added).toHaveLength(0);
+  }
+});
+
+it("новая периодичность побеждает устаревший расчёт и сохраняет фазу после уже принятых записей", async () => {
+  const base = withRules(await store.load(), [rule]);
+  const changed = withRules(base, [{ ...rule, intervalMonths: 6, nextMonth: "2027-01" }]);
+  const stale = structuredClone(base);
+  postMonthly(stale, stale.monthlyRules!, "2027-03-07");
+  // Existing accepted operations remain; selected new cadence advances from January to July.
+  const merged = mergeStates(base, changed, stale);
+  expect(merged.entries).toHaveLength(4);
+  expect(merged.monthlyRules![0]).toMatchObject({ intervalMonths: 6, nextMonth: "2027-07", postedThrough: "2027-03" });
+  // Unaccepted offline results from the superseded rule do not appear in the ledger.
+  expect(mergeStates(base, stale, changed)).toEqual(changed);
 });

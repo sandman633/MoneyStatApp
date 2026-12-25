@@ -11,19 +11,22 @@ test("пустая форма, произвольный день пополне�
   await click("Сохранить");
   await click("Новый автоплатёж");
   const panel = page.getByRole("region", { name: "Автоплатежи" });
-  await expect(panel.getByRole("combobox", { name: "Тип операции" })).toHaveValue("");
-  await expect(panel.getByRole("combobox", { name: "Счёт", exact: true })).toHaveValue("");
+  await expect(panel.getByRole("combobox", { name: "Откуда" })).toHaveValue("");
+  await expect(panel.getByRole("combobox", { name: "Куда" })).toHaveValue("");
+  await expect(panel.getByLabel("Периодичность")).toHaveValue("1");
   await expect(panel.getByLabel("Сумма")).toHaveValue("");
   await expect(panel.getByLabel("Число месяца")).toHaveValue("");
   await expect(panel.getByLabel("Начать с месяца")).toHaveValue("");
   await click("Сохранить автоплатёж");
   await expect(panel.locator(".recurring-item")).toHaveCount(0);
-  await panel.getByRole("combobox", { name: "Тип операции" }).selectOption("transfer");
   await expect(panel.getByRole("combobox", { name: "Куда", exact: true })).toHaveValue("");
   await panel.getByRole("combobox", { name: "Откуда" }).selectOption({ label: "Основной счёт · RUB" });
+  await expect(panel).toContainText("Тип операции: Расход");
   await panel.getByLabel("Число месяца").fill("17");
   await panel.getByLabel("Начать с месяца").fill("2027-01");
   await panel.getByRole("combobox", { name: "Куда", exact: true }).selectOption({ label: "Копилка · RUB" });
+  await expect(panel).toContainText("Тип операции: Перевод");
+  await expect(panel.getByLabel("Категория")).toHaveCount(0);
   await panel.getByLabel("Сумма · RUB").fill("5000");
   await panel.getByLabel("Комментарий").fill("Отпуск");
   if (page.viewportSize()!.width <= 720) {
@@ -55,5 +58,43 @@ test("пустая форма, произвольный день пополне�
   await expect(panel).toContainText("На паузе");
   await click("Продолжить");
   await expect(panel).toContainText("17.02.2027");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("одна форма для дохода и расхода, полугодовой и годовой интервалы", async ({ page }) => {
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await page.clock.setFixedTime(new Date(2027, 0, 5, 12));
+  await page.goto("/");
+  await click("Продолжить без регистрации");
+  await click("Счета");
+  const panel = page.getByRole("region", { name: "Автоплатежи" });
+  for (const [side, kind, interval, note] of [["Куда", "Доход", "6", "Проценты"], ["Откуда", "Расход", "12", "Страховка"]]) {
+    await click("Новый автоплатёж");
+    await panel.getByLabel(side, { exact: true }).selectOption({ index: 1 });
+    await expect(panel).toContainText("Тип операции: " + kind);
+    await panel.getByLabel("Периодичность").selectOption(interval);
+    await panel.getByLabel("Категория").selectOption({ index: 1 });
+    await panel.getByLabel("Комментарий").fill(note);
+    await panel.getByLabel("Сумма · RUB").fill("100");
+    await panel.getByLabel("Число месяца").fill("15");
+    await panel.getByLabel("Начать с месяца").fill("2027-01");
+    await click("Сохранить автоплатёж");
+  }
+  const income = panel.locator(".recurring-item").filter({ hasText: "Проценты" });
+  const expense = panel.locator(".recurring-item").filter({ hasText: "Страховка" });
+  await expect(income).toContainText("Раз в полгода");
+  await expect(expense).toContainText("Раз в год");
+  await income.getByRole("button", { name: "Изменить" }).click();
+  await expect(panel.getByLabel("Откуда")).toHaveValue("");
+  await expect(panel.getByLabel("Периодичность")).toHaveValue("6");
+  await click("Отмена");
+  await expense.getByRole("button", { name: "Изменить" }).click();
+  await expect(panel.getByLabel("Куда")).toHaveValue("");
+  await expect(panel.getByLabel("Периодичность")).toHaveValue("12");
+  await click("Отмена");
+  await page.clock.setFixedTime(new Date(2027, 7, 15, 12));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(income).toContainText("15.01.2028");
+  await expect(expense).toContainText("15.01.2028");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

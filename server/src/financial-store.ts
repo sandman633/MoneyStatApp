@@ -6,11 +6,12 @@ import { same, type Snapshot } from "./syncModel.js";
 import type { AuthUser } from "./auth-store.js";
 import { emptyFamilyBook, executeFamily, type FamilyBook, type FamilyCommand } from "./familyModel.js";
 import { AuthError } from "./auth-security.js";
+import { requireIntervalSupport } from "./scheduleCompatibility.js";
 
 export interface WriteResult { conflict: boolean; snapshot: Snapshot | null }
 export interface FinancialStore {
   read(userId: string): Promise<Snapshot | null>;
-  write(userId: string, revision: number, state: State): Promise<WriteResult>;
+  write(userId: string, revision: number, state: State, supportsIntervals?: boolean): Promise<WriteResult>;
   family(user: AuthUser, command: FamilyCommand): Promise<Record<string, unknown>>;
 }
 function authorsFor(state: State, previous: Snapshot | null, userId: string) {
@@ -26,13 +27,15 @@ export class PostgresFinancialStore implements FinancialStore {
     const result = await this.pool.query<FinancialRow>("SELECT revision,state,updated_at,entry_authors FROM financial_states WHERE user_id=$1", [userId]);
     return fromRow(result.rows[0]);
   }
-  async write(userId: string, revision: number, state: State): Promise<WriteResult> {
+  async write(userId: string, revision: number, state: State, supportsIntervals = true): Promise<WriteResult> {
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
       await client.query("SELECT id FROM app_users WHERE id=$1 FOR UPDATE", [userId]);
       const row = await client.query<FinancialRow>("SELECT revision,state,updated_at,entry_authors FROM financial_states WHERE user_id=$1", [userId]);
       const current = fromRow(row.rows[0]);
+      requireIntervalSupport(current?.state.monthlyRules, supportsIntervals);
+      requireIntervalSupport(state.monthlyRules, supportsIntervals);
       state = withRules(state, state.monthlyRules ?? current?.state.monthlyRules);
       if (current && same(current.state, state)) { await client.query("COMMIT"); return { conflict: false, snapshot: current }; }
       if ((current?.revision ?? 0) !== revision) { await client.query("COMMIT"); return { conflict: true, snapshot: current }; }
@@ -79,9 +82,11 @@ export class LocalFinancialStore implements FinancialStore {
     return new LocalFinancialStore(file, rows, book);
   }
   async read(userId: string) { await this.queue; return structuredClone(this.rows[userId] ?? null); }
-  async write(userId: string, revision: number, state: State): Promise<WriteResult> {
+  async write(userId: string, revision: number, state: State, supportsIntervals = true): Promise<WriteResult> {
     const operation = this.queue.then(async () => {
       const current = this.rows[userId] ?? null;
+      requireIntervalSupport(current?.state.monthlyRules, supportsIntervals);
+      requireIntervalSupport(state.monthlyRules, supportsIntervals);
       state = withRules(state, state.monthlyRules ?? current?.state.monthlyRules);
       if (current && same(current.state, state)) return { conflict: false, snapshot: structuredClone(current) };
       if ((current?.revision ?? 0) !== revision) return { conflict: true, snapshot: structuredClone(current) };

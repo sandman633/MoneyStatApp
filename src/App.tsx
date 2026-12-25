@@ -14,6 +14,7 @@ import {
   Settings,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   X,
   ShoppingBasket,
   Shapes,
@@ -45,7 +46,7 @@ import Analytics from "./Analytics";
 import HistoryImport from "./HistoryImport";
 import TelegramSync from "./TelegramSync";
 import { changeText, expenseReport, monthRange, shiftRange } from "./analyticsModel";
-import { groupHistory, indexOverview, operationDate, summarizeOverview } from "./overviewModel";
+import { groupHistory, indexOverview, operationDate, sumHistoryGroups, summarizeOverview } from "./overviewModel";
 import { Capacitor } from "@capacitor/core";
 import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
@@ -88,6 +89,8 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
     [toggledHistoryGroups, setToggledHistoryGroups] = useState<Set<string>>(() => new Set()),
     [quickAccountId, setQuickAccountId] = useState<string | null>(null),
     [hoverCategory, setHoverCategory] = useState<string | null>(null),
+    [expensePanelExpanded, setExpensePanelExpanded] = useState(true),
+    [historyPanelExpanded, setHistoryPanelExpanded] = useState(true),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
   useEffect(() => {
@@ -144,6 +147,7 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
   const historyGroups = useMemo<ReturnType<typeof groupHistory>>(() => s && index && overview
     ? groupHistory(s, index, visible, historyGroup, account, displayCurrency) : new Map(),
     [s, index, overview, visible, historyGroup, account, displayCurrency]);
+  const historyTotals = useMemo(() => sumHistoryGroups(historyGroups), [historyGroups]);
   const overviewMonth = period.slice(0, 7);
   const previousMonthlyRange = useMemo(() => shiftRange(monthRange(overviewMonth), -1), [overviewMonth]);
   const hovered = hoverCategory ? index?.categories.get(hoverCategory) : undefined;
@@ -415,11 +419,22 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
               </div>
             </section>
             <section className="overview-grid">
-              <div className="panel chart-panel">
-                <div className="panel-heading">
-                  <h2>Куда уходят деньги</h2>
-                  <span>РАСХОДЫ</span>
+              <div className={"panel chart-panel" + (expensePanelExpanded ? "" : " collapsed")}>
+                <div className="panel-heading chart-panel-heading">
+                  <h2>
+                    <button type="button" className="overview-panel-toggle" aria-expanded={expensePanelExpanded}
+                      aria-controls="overview-expenses-content" onClick={() => {
+                        setExpensePanelExpanded(expanded => !expanded);
+                        setHoverCategory(null);
+                      }}>
+                      <span className="overview-panel-title">Куда уходят деньги</span>
+                      {!expensePanelExpanded && <span className="chart-panel-total">{fmt(total.expense, displayCurrency)}</span>}
+                      <ChevronDown size={20} aria-hidden="true" />
+                    </button>
+                  </h2>
                 </div>
+                <div id="overview-expenses-content" hidden={!expensePanelExpanded}>
+                {expensePanelExpanded && <>
                 <div className="chart-content">
                   <div
                     className="donut"
@@ -505,6 +520,8 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
                   <small>За {monthName(previousMonthlyRange.start.slice(0, 7))}: {fmt(monthlyPrevious, displayCurrency)}. Сравнение полных календарных месяцев по записанным расходам.</small>
                   {overviewMonth === today().slice(0, 7) && <small>Текущий месяц ещё не завершён.</small>}
                 </div>}
+                </>}
+                </div>
                 <div className="actions">
                   <button
                     className="expense-button"
@@ -566,13 +583,16 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
                 </div>
               </div>
             </section>
-            <section className="panel history">
-              <div className="panel-heading">
+            <section className={"panel history" + (historyPanelExpanded ? "" : " collapsed")}>
+              <div className="panel-heading history-panel-heading">
                 <h2>
-                  История операций{" "}
-                  <span className="count">{visible.length}</span>
+                  <button type="button" className="overview-panel-toggle" aria-expanded={historyPanelExpanded}
+                    aria-controls="overview-history-content" onClick={() => setHistoryPanelExpanded(expanded => !expanded)}>
+                    <span className="overview-panel-title">История операций <span className="count">{visible.length}</span></span>
+                    <ChevronDown size={20} aria-hidden="true" />
+                  </button>
                 </h2>
-                <div className="history-controls"><label>Группировка <select aria-label="Группировка истории" value={historyGroup} onChange={(e) => setHistoryGroup(e.target.value as "date" | "category")}>
+                {historyPanelExpanded && <div className="history-controls"><label>Группировка <select aria-label="Группировка истории" value={historyGroup} onChange={(e) => setHistoryGroup(e.target.value as "date" | "category")}>
                   <option value="date">По датам</option><option value="category">По категориям</option>
                 </select></label><select
                   aria-label="Фильтр категорий"
@@ -585,9 +605,14 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
                       {c.name}
                     </option>
                   ))}
-                </select></div>
+                </select></div>}
               </div>
-              {visible.length ? (
+              {!historyPanelExpanded && <div className="history-collapsed-totals">
+                <div><small>Доходы</small><strong className="income-total">+{fmt(historyTotals.income, displayCurrency)}</strong></div>
+                <div><small>Расходы</small><strong className="expense-total">−{fmt(historyTotals.expense, displayCurrency)}</strong></div>
+              </div>}
+              <div id="overview-history-content" hidden={!historyPanelExpanded}>
+              {historyPanelExpanded && (visible.length ? (
                 Array.from(historyGroups, ([key, group]) => {
                   const groupKey = `${historyGroup}:${key}`;
                   const expanded = historyGroup === "date" ? !toggledHistoryGroups.has(groupKey) : toggledHistoryGroups.has(groupKey);
@@ -676,7 +701,8 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
                   Здесь будет ваша история.
                   <span>Добавьте операцию или выберите другой месяц.</span>
                 </div>
-              )}
+              ))}
+              </div>
             </section>
           </>
         )}

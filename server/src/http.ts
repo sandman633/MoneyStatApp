@@ -1,3 +1,4 @@
+import { requireIntervalSupport } from "./scheduleCompatibility.js";
 import { checkedRules, withRules, type SyncState } from "./monthlyRules.js";
 import type { Snapshot } from "./syncModel.js";
 import { SyncEvents } from "./syncEvents.js";
@@ -74,7 +75,7 @@ export function createHandler(config: Config, db: Database, bot = new TelegramBo
       if (origin && config.corsOrigins.has(origin)) {
         res.setHeader("access-control-allow-origin", origin); res.setHeader("vary", "Origin");
         res.setHeader("access-control-allow-methods", "GET, POST, PUT, OPTIONS");
-        res.setHeader("access-control-allow-headers", "Authorization, Content-Type");
+        res.setHeader("access-control-allow-headers", "Authorization, Content-Type, X-MoneyStat-Schedule-Intervals");
         res.setHeader("access-control-max-age", "600");
       }
       if (req.method === "OPTIONS") {
@@ -84,6 +85,7 @@ export function createHandler(config: Config, db: Database, bot = new TelegramBo
       const remote = config.trustProxy ? String(req.headers["x-forwarded-for"] ?? "").split(",")[0]?.trim() : req.socket.remoteAddress;
       if (!limiter.allow(remote || "unknown")) throw new HttpError(429, "rate limit exceeded");
       const url = new URL(req.url ?? "/", "http://localhost");
+      const supportsIntervals = req.headers["x-moneystat-schedule-intervals"] === "1";
 
       if ((url.pathname === "/v1/families" || url.pathname.startsWith("/v1/families/")) && auth) {
         if (origin && origin !== config.auth?.publicUrl && !config.corsOrigins.has(origin)) throw new HttpError(403, "origin not allowed");
@@ -102,14 +104,14 @@ export function createHandler(config: Config, db: Database, bot = new TelegramBo
           else if (req.method === "POST" && ["invite", "revoke-invite", "leave", "remove-member", "transfer-preview", "transfer", "delete-preview", "delete"].includes(suffix)) action = suffix;
         }
         if (!action) throw new HttpError(404, "Маршрут семьи не найден.");
-        const result = await finances.family(user, { action, ...(parts.length === 4 ? { familyId: parts[2]! } : {}), body });
+        const result = await finances.family(user, { action, ...(parts.length === 4 ? { familyId: parts[2]! } : {}), body, supportsIntervals: parts[3] === "sync" ? supportsIntervals : true });
         const channel = `family:${parts[2]}`;
         if (parts[3] === "sync-events") { events.subscribe(channel, res); return; }
         if (!result.conflict && ["write", "transfer", "delete", "remove-member", "leave"].includes(action)) {
           events.notify(channel, ["delete", "remove-member", "leave"].includes(action));
           if (action === "transfer" || action === "delete") events.notify(`personal:${user.id}`);
         }
-        if (action === "write" || action === "read") result.snapshot = wireSnapshot(result.snapshot as Snapshot);
+        if (action === "write" || action === "read") { result.snapshot = wireSnapshot(result.snapshot as Snapshot); result.scheduleIntervals = true; }
         json(res, result.conflict ? 409 : 200, result); return;
       }
 
@@ -121,7 +123,11 @@ export function createHandler(config: Config, db: Database, bot = new TelegramBo
           events.subscribe(`personal:${user.id}`, res);
           return;
         }
-        if (req.method === "GET") { json(res, 200, { snapshot: wireSnapshot(await finances.read(user.id)) }); return; }
+        if (req.method === "GET") {
+          const snapshot = await finances.read(user.id);
+          requireIntervalSupport(snapshot?.state.monthlyRules, supportsIntervals);
+          json(res, 200, { snapshot: wireSnapshot(snapshot), scheduleIntervals: true }); return;
+        }
         if (req.method === "POST") {
           const body = await readJson(req, 10 * 1024 * 1024);
           if (!object(body) || !Number.isSafeInteger(body.revision) || (body.revision as number) < 0) throw new HttpError(400, "Некорректная версия базы.");
@@ -131,9 +137,9 @@ export function createHandler(config: Config, db: Database, bot = new TelegramBo
             try { state.monthlyRules = checkedRules(body.monthlyRules); }
             catch { throw new HttpError(400, "Некорректное расписание автоплатежей."); }
           }
-          const result = await finances.write(user.id, body.revision as number, state);
+          const result = await finances.write(user.id, body.revision as number, state, supportsIntervals);
           if (!result.conflict) events.notify(`personal:${user.id}`);
-          json(res, result.conflict ? 409 : 200, { snapshot: wireSnapshot(result.snapshot) }); return;
+          json(res, result.conflict ? 409 : 200, { snapshot: wireSnapshot(result.snapshot), scheduleIntervals: true }); return;
         }
         throw new HttpError(405, "method not allowed");
       }

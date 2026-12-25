@@ -29,6 +29,8 @@ src/
   overviewModel.ts       indexed account balances, overview totals and history groups
   model.ts                re-export of shared server/src/financialModel.ts
   store.ts                Dexie IndexedDB load/change/restore transactions
+  recurring.ts            periodic payment execution and cursor advancement
+  MonthlyPayments.tsx     account-driven periodic payment editor
   Analytics.tsx           analytics UI and comparative histogram
   DateRangePicker.tsx     shared two-tap analytics range calendar
   analyticsModel.ts       pure expense aggregation/date-range logic
@@ -54,7 +56,8 @@ server/
   src/financialModel.ts   shared State v1, money math and validation
   src/syncEvents.ts       scoped change signals for connected clients
   src/syncModel.ts        snapshot, monthly cursor merge and integrity checks
-  src/monthlyRules.ts     shared monthly schedule contract and validation
+  src/monthlyRules.ts     shared periodic schedule contract, calendar and validation
+  src/scheduleCompatibility.ts  upload/read compatibility gate for interval-aware clients
   src/financial-store.ts  personal/family persistence and atomic transactions
   src/familyModel.ts      roles, invitations, account moves and family deletion
   test/                   server tests; PostgreSQL integration is optional

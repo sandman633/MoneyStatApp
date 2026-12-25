@@ -1,13 +1,16 @@
 import { validate, type Entry, type State } from "./model";
 
-import type { MonthlyRule } from "../server/src/monthlyRules";
-export type { MonthlyRule } from "../server/src/monthlyRules";
+import { advanceMonth, advancePastMonth, intervalChoices, ruleInterval, type MonthlyRule } from "../server/src/monthlyRules";
+export type { MonthlyRule, IntervalMonths } from "../server/src/monthlyRules";
 import { same } from "../server/src/syncModel";
 
-export function nextMonth(month: string) {
-  const [year, number] = month.split("-").map(Number);
-  return number === 12 ? (year + 1) + "-01" : year + "-" + String(number + 1).padStart(2, "0");
+export const nextMonth = advanceMonth;
+
+// Determine transaction type from two optional account selectors.
+export function paymentKind(from: string, to: string): Entry["kind"] | "" {
+  return from && to ? "transfer" : from ? "expense" : to ? "income" : "";
 }
+
 
 export function dueDate(month: string, day: number) {
   if (!/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month) || !Number.isInteger(day) || day < 1 || day > 31)
@@ -27,8 +30,9 @@ function validMoney(value?: number) {
 }
 
 export function problem(rule: MonthlyRule, state: State) {
+  if (!intervalChoices.includes(ruleInterval(rule))) return "Выберите корректную периодичность.";
   const source = state.accounts.find(a => a.id === rule.accountId);
-  if (!source || source.currency !== rule.currency) return "Проверьте исходный счёт и валюту.";
+  if (!source || source.currency !== rule.currency) return "Проверьте счёт операции и валюту.";
   if (!validMoney(rule.amount)) return "Введите положительную сумму.";
   if (rule.kind === "transfer") {
     const target = state.accounts.find(a => a.id === rule.toId);
@@ -67,8 +71,9 @@ export function updateSchedule(rules: MonthlyRule[], state: State, date: string,
     else {
       existing.paused = action.type === "pause";
       if (!existing.paused) {
-        const first = firstMonth(date, existing.day);
-        if (existing.nextMonth < first) existing.nextMonth = first;
+        const month = date.slice(0, 7);
+        const through = dueDate(month, existing.day) < date ? month : advanceMonth(month, -1);
+        existing.nextMonth = advancePastMonth(existing.nextMonth, through, ruleInterval(existing));
       }
     }
   }
@@ -103,7 +108,7 @@ export function postMonthly(state: State, rules: MonthlyRule[], date: string) {
         ids.add(marker);
       }
       rule.postedThrough = month;
-      rule.nextMonth = nextMonth(month);
+      rule.nextMonth = advanceMonth(month, ruleInterval(rule));
     }
     if (added.length > batch) {
       try { validate(state); }

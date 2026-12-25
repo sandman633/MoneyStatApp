@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { beforeEach, expect, it, vi } from "vitest";
 import { balance, initialState, type State } from "../src/model";
 import { mergeStates } from "../server/src/syncModel";
-import { db, load, profileStore, selectProfile } from "../src/store";
+import { db, load, profileStore, runMonthly, selectProfile } from "../src/store";
 import { synchronize } from "../src/financialSync";
 
 beforeEach(async () => { await db.data.clear(); await db.meta.clear(); selectProfile("sync-test"); });
@@ -91,4 +91,25 @@ it("расход до поступления допускает минус, ит
     expect(replay.entries.map(row => row.id).sort()).toEqual(["expense-a", "income-b"]);
     expect(balance(replay, replay.accounts[0])).toBe(19000);
   }
+});
+
+it("платежи с расширенной периодичностью не отправляются на старый сервер", async () => {
+  const base = await load(), store = profileStore();
+  const rule = { id: "annual", kind: "income" as const, accountId: base.accounts[0].id, currency: base.accounts[0].currency,
+    amount: 100, day: 15, categoryId: base.categories.find(c => c.kind === "income")!.id, note: "",
+    nextMonth: "2027-01", intervalMonths: 12 as const, paused: false };
+  await runMonthly(store.key, undefined, "2026-12-01", { type: "save", rule });
+  let calls = 0;
+  vi.stubGlobal("fetch", async (_url: string, options: RequestInit) => {
+    calls++;
+    expect(options.method).toBe("GET");
+    expect(new Headers(options.headers).get("X-MoneyStat-Schedule-Intervals")).toBe("1");
+    return new Response(JSON.stringify({ snapshot: null }), { status: 200 });
+  });
+  try {
+    await expect(synchronize({ server: "http://127.0.0.1:8080", token: "t".repeat(43),
+      user: { id: "test", email: "test@example.com", displayName: "Тест", emailVerified: true }, expiresAt: Date.now() + 100000 }, store)).rejects.toMatchObject({ status: 426 });
+    expect(calls).toBe(1);
+    expect((await store.syncInfo()).local.monthlyRules).toEqual([rule]);
+  } finally { vi.unstubAllGlobals(); }
 });
