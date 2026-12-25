@@ -1136,8 +1136,8 @@ html:has(.modal[open]), body:has(.modal[open]) { overflow: hidden; overscroll-be
   }
   .toolbar select {
     min-width: 0;
-    max-width: 145px;
-    font-size: 11px;
+    max-width: 180px;
+    font-size: 16px;
     padding: 8px 28px 8px 8px;
   }
   .period {
@@ -1147,7 +1147,7 @@ html:has(.modal[open]), body:has(.modal[open]) { overflow: hidden; overscroll-be
     padding: 5px;
   }
   .period input {
-    font-size: 12px;
+    font-size: 16px;
     max-width: 149px;
     padding: 8px;
   }
@@ -1308,7 +1308,9 @@ html:has(.modal[open]), body:has(.modal[open]) { overflow: hidden; overscroll-be
     inset-block: max(12px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-bottom, 0px));
     max-height: min(90dvh, calc(100dvh - max(12px, env(safe-area-inset-top, 0px)) - max(12px, env(safe-area-inset-bottom, 0px))));
   }
-  /* iOS zooms the viewport when focusing inputs below 16px. */
+  /* iOS zooms the viewport when focusing inputs below 16px.
+     Keep editable controls readable across mobile platforms. */
+  :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea) { font-size: 16px; }
   .modal input, .modal select { font-size: 16px; }
   .modal .amount-input input { font-size: 35px; }
   .icon-gallery button:hover { transform: none; }
