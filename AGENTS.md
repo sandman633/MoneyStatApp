@@ -11,7 +11,7 @@ Use this file as the first orientation point. Read only the files relevant to th
 - Money values are integer hundredths. Never use floats for stored money. Transfers are one `transfer` entry with `amount` (source) and `received` (target); they never count as income/expense.
 - Preserve State v1 backup compatibility unless a task explicitly authorizes a migration. All persisted/restored state must pass `validate()`.
 - Historical analytics use current rates. Display-currency conversion must not mutate entries.
-- Import/restore replaces all data only after explicit confirmation. Reject ambiguous transfer pairs and invalid rows; never silently discard financial records.
+- Import/restore replaces all data only after explicit confirmation. Reject genuinely ambiguous transfer pairs and invalid rows; equivalent same-key sides may be matched deterministically, missing sides require explicit consent to reclassify as income/expense. Never silently discard financial records.
 
 ## Project map
 

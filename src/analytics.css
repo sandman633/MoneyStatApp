@@ -53,7 +53,7 @@
   .analytics-metrics { grid-template-columns: 1fr; }
   .analytics-fields { grid-template-columns: 1fr 1fr; }
   .analytics-fields label { min-width: 0; }
-  .analytics-fields input, .analytics-fields select { width: 100%; font-size: 12px; }
+  .analytics-fields input, .analytics-fields select { width: 100%; font-size: 16px; }
   .analytics-category-list label { font-size: 11px; padding: 8px; }
   .analytics-filters { padding: 16px; }
 }

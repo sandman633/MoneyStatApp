@@ -49,3 +49,29 @@ test("новая категория внутри расхода сохраняе
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
   await expect(page.locator(".category-chips").filter({ hasText: "Отменённая" })).toHaveCount(0);
 });
+
+test("форма дохода не прокручивается по горизонтали, Enter в категории не переводит фокус к сумме", async ({page}) => {
+  await page.goto("/");
+  await page.getByRole("button", {name: "Доход", exact: true}).click();
+  const amount = page.getByLabel("Сумма · RUB");
+  await expect(amount).not.toBeFocused();
+  await page.getByRole("button", {name: "Создать категорию", exact: true}).click();
+  const name = page.getByLabel("Название новой категории");
+  await name.fill(" Cashback ");
+  await name.press("Enter");
+  await expect(name).not.toBeFocused();
+  await expect(amount).not.toBeFocused();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  expect(await page.getByRole("dialog").evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  const gallery = page.getByRole("group", {name: "Иконки"});
+  expect(await gallery.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await gallery.evaluate(el => el.scrollTop = el.scrollHeight);
+  expect(await gallery.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await amount.fill("250");
+  await amount.press("Enter");
+  await expect(amount).not.toBeFocused();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(name).toHaveValue(" Cashback ");
+  await page.getByRole("button", {name: "Сохранить", exact: true}).click();
+  await expect(page.locator(".entry-name")).toContainText("Cashback");
+});

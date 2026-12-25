@@ -41,3 +41,8 @@
 .device-choice { margin: 18px 0; padding: 16px; background: var(--tint); border-radius: 14px; }
 .device-choice button { width: 100%; color: var(--accent); font-weight: 650; }
 .device-choice .help { margin: 10px 0 0; line-height: 1.5; }
+
+@media (max-width: 720px) {
+  .auth-shell { padding-top: calc(28px + env(safe-area-inset-top, 0px)); padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)); }
+  .auth-card input, .family-panel input, .family-panel select { font-size: 16px; }
+}

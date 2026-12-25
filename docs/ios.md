@@ -17,7 +17,8 @@
 1. Установите [AltServer и AltStore Classic по инструкции для Windows](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows). Подключите iPhone по USB, подтвердите доверие своему ПК и установите AltStore через AltServer. Следуйте подсказкам iOS о доверии профилю и режиме разработчика.
 2. Передайте распакованный IPA на iPhone, например через iCloud Drive. В AltStore Classic откройте My Apps → «+» и выберите IPA из «Файлов». Держите AltServer запущенным. Установка требует локальной подписи Apple. Учётные данные не нужны GitHub Actions.
 3. При бесплатной подписи обновляйте приложения через Refresh All до истечения семи дней с доступным AltServer. [Ограничения AltStore](https://faq.altstore.io/altstore-classic/your-altstore).
-4. Сохраняйте тот же Apple ID и идентификатор приложения app.moneystat.mobile при обновлении. Перед обновлением сохраните JSON в «Файлы» вне приложения. Удаление приложения может уничтожить локальную базу.
+4. Альтернатива — Sideloadly: подключите iPhone, выберите новый IPA, тот же Apple ID и неизменённый Bundle ID, нажмите Start; не удаляйте старое приложение.
+5. Сохраняйте тот же Apple ID и идентификатор приложения app.moneystat.mobile при обновлении. Перед обновлением сохраните JSON в «Файлы» вне приложения. Удаление приложения может уничтожить локальную базу.
 
 ## Проверка
 

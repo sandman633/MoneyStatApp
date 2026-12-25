@@ -57,7 +57,7 @@ export function CategoryAppearance({ icon, color, onIcon, onColor }: {
       <div><b>{selected[1]}</b><small>Предпросмотр иконки</small></div>
       <label>Цвет<input type="color" value={color} onChange={(e) => onColor(e.target.value)} /></label>
     </div>
-    <label>Поиск иконки<input type="search" placeholder="Например, кофе, спорт, дом…" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
+    <label>Поиск иконки<input type="search" enterKeyHint="done" placeholder="Например, кофе, спорт, дом…" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
     <div className="icon-gallery" role="group" aria-label="Иконки">
       {results.map(([key, label, Item]) => <button type="button" key={key} title={label} aria-label={label}
         aria-pressed={key === icon} className={key === icon ? "chosen" : ""} onClick={() => onIcon(key)}>
