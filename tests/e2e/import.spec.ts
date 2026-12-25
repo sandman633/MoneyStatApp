@@ -47,8 +47,15 @@ test("импорт Monefy заменяет базу, переводит назв
   await expect(page.locator(".account-card").filter({ hasText: "Активы Фонда" })).toContainText("80 000,00");
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
   await page.getByLabel("CSV истории Monefy").setInputFiles({ ...upload, buffer: Buffer.from(csv.replace("IncomeTransfer", "Food")) });
-  await expect(page.locator(".history-import [role=alert]")).toContainText("пар перевода");
-  await expect(page.getByRole("button", { name: "Заменить все данные", exact: true })).toHaveCount(0);
+  await expect(page.locator(".import-preview")).toContainText("Переводы без встречной записи: 1");
+  const replace = page.getByRole("button", { name: "Заменить все данные", exact: true });
+  await expect(replace).toBeEnabled();
+  page.once("dialog", d => {
+    expect(d.message()).toContain("Непарные переводы");
+    return d.dismiss();
+  });
+  await replace.click();
+  await expect(page.locator(".import-preview")).toBeVisible();
   await page.getByRole("button", { name: "Счета", exact: true }).click();
   await expect(page.locator(".account-card")).toHaveCount(2);
 });

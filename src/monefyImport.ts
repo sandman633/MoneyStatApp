@@ -45,7 +45,7 @@ const russianNames: Record<string, string> = {
   Deposits: "Вклады", Toiletry: "Гигиена", Taxi: "Такси",
 };
 
-export function importMonefy(csv: string) {
+export function importMonefy(csv: string, options: { allowUnpairedTransfers?: boolean } = {}) {
   const [header, ...raw] = parseCsv(csv);
   const expected = ["date", "account", "category", "amount", "currency", "converted amount", "currency", "description"];
   if (!header || header.length !== 8 || header.some((v, i) => v.trim().toLowerCase() !== expected[i]))
@@ -77,7 +77,63 @@ export function importMonefy(csv: string) {
     return { number, date: iso, accountId, category, signed, note };
   });
   const incoming = rows.filter((r) => r.category === "IncomeTransfer");
+  const outgoing = rows.filter((r) => r.category === "ExpenseTransfer");
+  for (const r of [...incoming, ...outgoing]) {
+    if (r.category === "IncomeTransfer" ? r.signed <= 0 : r.signed >= 0)
+      throw Error(`Запись ${r.number}: неверный знак перевода.`);
+  }
+  type Row = typeof rows[number];
   const used = new Set<number>();
+  const paired = new Map<number, Row>();
+  // Resolve only identical, interchangeable sides or a group with one common
+  // source/target. Never choose between materially different possible transfers.
+  const groups = new Map<string, { outs: Row[]; ins: Row[] }>();
+  for (const r of [...outgoing, ...incoming]) {
+    const key = JSON.stringify([r.date, Math.abs(r.signed), r.note]);
+    const g = groups.get(key) ?? { outs: [], ins: [] };
+    (r.category === "ExpenseTransfer" ? g.outs : g.ins).push(r);
+    groups.set(key, g);
+  }
+  const orphaned: Row[] = [];
+  for (const { outs, ins } of groups.values()) {
+    if (!outs.length || !ins.length) { orphaned.push(...outs, ...ins); continue; }
+    const pendingOut = [...outs], pendingIn = [...ins];
+    const pair = (r: Row, target: Row) => {
+      paired.set(r.number, target); used.add(target.number);
+      pendingOut.splice(pendingOut.indexOf(r), 1);
+      pendingIn.splice(pendingIn.indexOf(target), 1);
+    };
+    while (pendingOut.length && pendingIn.length) {
+      const sourceIds = new Set(pendingOut.map(r => r.accountId));
+      const targetIds = new Set(pendingIn.map(r => r.accountId));
+      const disjoint = [...sourceIds].every(id => !targetIds.has(id));
+      if (disjoint && (
+        (pendingOut.length === pendingIn.length && (sourceIds.size === 1 || targetIds.size === 1)) ||
+        (pendingOut.length > pendingIn.length && sourceIds.size === 1) ||
+        (pendingIn.length > pendingOut.length && targetIds.size === 1)
+      )) {
+        pair(pendingOut[0], pendingIn[0]);
+        continue;
+      }
+      // Preserve unique pairs in balanced groups (including reciprocal
+      // transfers). In unequal groups we cannot infer which side is missing.
+      if (pendingOut.length === pendingIn.length) {
+        const forced = pendingOut.find(r => pendingIn.filter(t => t.accountId !== r.accountId).length === 1);
+        if (forced) { pair(forced, pendingIn.find(t => t.accountId !== forced.accountId)!); continue; }
+        const forcedTarget = pendingIn.find(t => pendingOut.filter(r => r.accountId !== t.accountId).length === 1);
+        if (forcedTarget) { pair(pendingOut.find(r => r.accountId !== forcedTarget.accountId)!, forcedTarget); continue; }
+      }
+      throw Error(`Запись ${pendingOut[0].number}: найдено ${pendingIn.length} пар перевода, требуется ручное уточнение.`);
+    }
+    orphaned.push(...pendingOut, ...pendingIn);
+  }
+  if (orphaned.length && !options.allowUnpairedTransfers)
+    throw Error(`Запись ${orphaned[0].number}: найдено 0 пар перевода, требуется ручное уточнение.`);
+  const orphanIds = new Set(orphaned.map(r => r.number));
+  const unpairedTransfers = orphaned.map(r => ({
+    number: r.number, date: r.date, account: state.accounts.find(a => a.id === r.accountId)!.name,
+    amount: r.signed, note: r.note,
+  })).sort((a, b) => a.number - b.number);
   for (const r of rows) {
     if (r.category === "InitialBalance") {
       if (openings.has(r.accountId)) throw Error(`Запись ${r.number}: несколько начальных остатков одного счёта, требуется уточнение.`);
@@ -87,34 +143,29 @@ export function importMonefy(csv: string) {
       continue;
     }
     if (!r.signed) throw Error(`Запись ${r.number}: нулевая операция.`);
-    if (r.category === "IncomeTransfer") {
-      if (r.signed <= 0) throw Error(`Запись ${r.number}: неверный знак входящего перевода.`);
-      continue;
-    }
+    if (used.has(r.number)) continue;
     let entry: Entry;
-    if (r.category === "ExpenseTransfer") {
-      if (r.signed >= 0) throw Error(`Запись ${r.number}: неверный знак исходящего перевода.`);
-      const matches = incoming.filter((other) => !used.has(other.number) && other.date === r.date && other.accountId !== r.accountId && other.signed === -r.signed && other.note === r.note);
-      if (matches.length !== 1) throw Error(`Запись ${r.number}: найдено ${matches.length} пар перевода, требуется ручное уточнение.`);
-      const target = matches[0];
-      used.add(target.number);
+    const target = paired.get(r.number);
+    if (target) {
       entry = { id: `monefy-entry-${r.number}`, kind: "transfer", accountId: r.accountId, toId: target.accountId, amount: -r.signed, received: target.signed, date: r.date, note: r.note };
     } else {
       const kind = r.signed > 0 ? "income" : "expense";
-      const key = `${kind}:${r.category}`;
+      const categoryName = orphanIds.has(r.number)
+        ? (kind === "expense" ? "Перевод на отсутствующий счёт" : "Перевод с отсутствующего счёта")
+        : r.category;
+      const key = JSON.stringify([kind, categoryName]);
       let categoryId = categoryIds.get(key);
       if (!categoryId) {
         categoryId = `monefy-category-${categoryIds.size + 1}`;
         categoryIds.set(key, categoryId);
-        const [icon, color] = appearance[r.category] ?? ["other", "#a2aaa5"];
-        const category: Category = { id: categoryId, name: russianNames[r.category] ?? r.category, kind, icon, color };
+        const [icon, color] = appearance[categoryName] ?? ["other", "#a2aaa5"];
+        const category: Category = { id: categoryId, name: russianNames[categoryName] ?? categoryName, kind, icon, color };
         state.categories.push(category);
       }
       entry = { id: `monefy-entry-${r.number}`, kind, accountId: r.accountId, amount: Math.abs(r.signed), categoryId, date: r.date, note: r.note };
     }
     state.entries.push(entry);
   }
-  if (used.size !== incoming.length) throw Error("Есть входящие переводы без исходящей пары. Перенос остановлен.");
   state.entries.sort((a, b) => a.date.localeCompare(b.date));
   validate(state);
   for (const a of state.accounts) if (balance(state, a) !== sourceBalances.get(a.id)) throw Error(`Контроль баланса не пройден: ${a.name}.`);
@@ -123,7 +174,7 @@ export function importMonefy(csv: string) {
     sourceRows: raw.length, operations: state.entries.length,
     expenses: state.entries.filter((e) => e.kind === "expense").length,
     incomes: state.entries.filter((e) => e.kind === "income").length,
-    transfers: used.size, openingBalances: openings.size,
+    transfers: used.size, openingBalances: openings.size, unpairedTransfers,
     dateFrom: rows.map((r) => r.date).sort()[0], dateTo: rows.map((r) => r.date).sort().at(-1),
     accounts: state.accounts.map((a) => ({ name: a.name, currency: a.currency, opening: a.opening, balance: balance(state, a) })),
     categories: state.categories.length,

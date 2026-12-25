@@ -17,13 +17,13 @@ export default function HistoryImport({ replace, backup }: { replace: (state: St
     try {
       if (file.size > 10 * 1024 * 1024) throw Error("Файл больше 10 МБ.");
       const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
-      setPreview(importMonefy(text));
+      setPreview(importMonefy(text, { allowUnpairedTransfers: true }));
     } catch (e) { setError(e instanceof Error ? e.message : "Не удалось прочитать CSV."); }
     finally { working.current = false; setBusy(false); }
   }
   async function apply() {
     if (!preview || busy) return;
-    if (!confirm(`Заменить ВСЕ данные MoneyStat историей Monefy?\n${preview.summary.accounts.length} счетов, ${preview.summary.operations} операций, включая ${preview.summary.transfers} переводов.\nТекущие счета, категории, операции и курсы будут удалены. Для возврата нужна экспортированная JSON-копия.`)) return;
+    if (!confirm(`Заменить ВСЕ данные MoneyStat историей Monefy?\n${preview.summary.accounts.length} счетов, ${preview.summary.operations} операций, включая ${preview.summary.transfers} переводов.${preview.summary.unpairedTransfers.length ? `\nНепарные переводы (${preview.summary.unpairedTransfers.length}) будут учтены как доходы/расходы.` : ""}\nТекущие счета, категории, операции и курсы будут удалены. Для возврата нужна экспортированная JSON-копия.`)) return;
     working.current = true;
     setBusy(true); setError("");
     try { await replace(preview.state); setPreview(null); }
@@ -57,6 +57,13 @@ export default function HistoryImport({ replace, backup }: { replace: (state: St
       <p>{preview.summary.dateFrom} — {preview.summary.dateTo}</p>
       <p>{preview.summary.expenses} расходов · {preview.summary.incomes} доходов · {preview.summary.transfers} переводов · {preview.summary.openingBalances} начальных остатков.</p>
       <p>{preview.summary.accounts.length} счетов · {preview.summary.categories} категорий. Балансы совпадают с CSV.</p>
+      {preview.summary.unpairedTransfers.length > 0 && <div className="alert import-warning">
+        <h3>Переводы без встречной записи: {preview.summary.unpairedTransfers.length}</h3>
+        <p>В CSV нет второй стороны. Возможно, счёт был удалён. Балансы сохранены, но такие записи будут учтены как отдельные расходы или доходы в специальных категориях, а не как внутренние переводы.</p>
+        <ul>{preview.summary.unpairedTransfers.map(r => <li key={r.number}>
+          Запись {r.number} · {r.date} · {r.account}: {new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB" }).format(r.amount / 100)}{r.note && (" · " + r.note)}
+        </li>)}</ul>
+      </div>}
       <details><summary>Счета и итоговые балансы</summary><ul>{preview.summary.accounts.map((a) => <li key={a.name}>{a.name}: {new Intl.NumberFormat("ru-RU", { style: "currency", currency: a.currency }).format(a.balance / 100)}</li>)}</ul></details>
       <p className="help">Сначала сохраните текущую копию, если она может понадобиться. Начальные остатки без записи в CSV равны нулю.</p>
       <div className="backup-buttons"><button type="button" className="primary" disabled={busy} onClick={apply}>{busy ? "Импортируем…" : "Заменить все данные"}</button><button type="button" disabled={busy} onClick={() => setPreview(null)}><X size={16} /> Отмена</button></div>

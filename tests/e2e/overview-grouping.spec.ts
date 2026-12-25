@@ -14,7 +14,7 @@ test("группировка истории и быстрый ввод с нуж
   ];
   await page.goto("/");
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
-  page.on("dialog", (dialog) => dialog.accept());
+  page.on("dialog", (dialog) => dialog.type() === "prompt" ? dialog.accept("Моя карта") : dialog.accept());
   await page.locator('input[accept=".json,application/json"]').setInputFiles({ name: "grouping.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(state)) });
   await page.getByRole("button", { name: "Обзор", exact: true }).click();
   await page.getByLabel("Месяц", { exact: true }).fill("2026-10");
@@ -44,9 +44,17 @@ test("группировка истории и быстрый ввод с нуж
   await expect(page.locator(".history-group").filter({ has: page.getByRole("button", { name: /Переводы/ }) }).locator(".history-group-totals")).toContainText("100,00 ₽");
   await page.getByRole("button", { name: "Счета", exact: true }).click();
   const card = page.locator(".account-card").filter({ hasText: "Карта" });
-  await card.getByRole("button", { name: "Добавить расход со счёта Карта" }).click();
+  const rename = card.getByRole("button", { name: "Переименовать счёт", exact: true });
+  const buttonBox = await rename.boundingBox();
+  const headingBox = await card.locator("h2").boundingBox();
+  expect(buttonBox!.width).toBeLessThanOrEqual(44);
+  expect(buttonBox!.x).toBeGreaterThan(headingBox!.x);
+  await rename.click();
+  await expect(page.getByRole("heading", { name: "Моя карта", exact: true })).toBeVisible();
+  const renamedCard = page.locator(".account-card").filter({ has: page.getByRole("heading", { name: "Моя карта", exact: true }) });
+  await renamedCard.getByRole("button", { name: "Добавить расход со счёта Моя карта" }).click();
   await expect(page.getByRole("dialog").getByRole("combobox", { name: "Счёт", exact: true })).toHaveValue("second");
   await page.getByRole("dialog").getByRole("button", { name: "Закрыть", exact: true }).click();
-  await card.getByRole("button", { name: "Добавить доход на счёт Карта" }).click();
+  await renamedCard.getByRole("button", { name: "Добавить доход на счёт Моя карта" }).click();
   await expect(page.getByRole("dialog").getByRole("combobox", { name: "Счёт", exact: true })).toHaveValue("second");
 });

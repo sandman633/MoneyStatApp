@@ -723,9 +723,11 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
                 <section className="panel account-card" key={a.id}>
                   <Wallet />
                   <span className="currency-tag">{a.currency}</span>
-                  <h2>{a.name}</h2>
+                  <div className="account-title">
+                    <h2>{a.name}</h2>
+                    {canManage && <button type="button" className="account-rename" aria-label="Переименовать счёт" title="Переименовать счёт" disabled={busy} onClick={async () => { const name = prompt("Новое название счёта", a.name)?.trim(); if (name && name !== a.name) await mutate((state) => { state.accounts.find((item) => item.id === a.id)!.name = name; }); }}><Pencil size={17} aria-hidden="true" /></button>}
+                  </div>
                   <small>Владелец: {syncSession?.space ? syncSession.space.members.find((member) => member.userId === syncSession.space?.ownerId)?.displayName ?? "глава семьи" : syncSession?.user.displayName ?? "вы"}</small>
-                  {canManage && <button onClick={async () => { const name = prompt("Новое название счёта", a.name)?.trim(); if (name && name !== a.name) await mutate((state) => { state.accounts.find((item) => item.id === a.id)!.name = name; }); }}>Переименовать счёт</button>}
                   <label>
                     Валюта счёта
                     <select aria-label={`Валюта счёта ${a.name}`} value={a.currency} disabled={busy || !canManage} onChange={async (e) => {
@@ -1089,7 +1091,15 @@ function Editor({
           <X />
         </button>
       </div>
-      <form onSubmit={submit}>
+      <form onSubmit={submit} onKeyDown={(e) => {
+        // iOS Done/Return should dismiss the keyboard, not submit an
+        // incomplete operation or focus its first invalid field.
+        if (e.key === "Enter" && !e.nativeEvent.isComposing && e.target instanceof HTMLInputElement
+          && (e.target.type === "search" || (kind !== "account" && kind !== "category" && ["text", "number", "tel"].includes(e.target.type)))) {
+          e.preventDefault();
+          e.target.blur();
+        }
+      }}>
         {(localError || error) && (
           <p className="alert" role="alert">
             {localError || error}
@@ -1156,8 +1166,8 @@ function Editor({
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="0,00"
                 inputMode="decimal"
+                enterKeyHint="done"
                 required
-                autoFocus
               />
             </label>
             <label>
@@ -1240,13 +1250,13 @@ function Editor({
                   </button>
                 </div>
                 {newCategory && <div className="inline-category">
-                  <label>Название новой категории<input value={newName} onChange={(e) => setNewName(e.target.value)} required maxLength={80} /></label>
+                  <label>Название новой категории<input value={newName} onChange={(e) => setNewName(e.target.value)} enterKeyHint="done" required maxLength={80} /></label>
                   <CategoryAppearance icon={icon} color={color} onIcon={setIcon} onColor={setColor} />
                   <p className="help">Категория будет сохранена вместе с {kind === "income" ? "доходом" : "расходом"}.</p>
                 </div>}
               </fieldset>
             )}
-            <label>Заметка<input name="note" placeholder="Необязательно" defaultValue={existingEntry?.note ?? ""} maxLength={300} /></label>
+            <label>Заметка<input name="note" enterKeyHint="done" placeholder="Необязательно" defaultValue={existingEntry?.note ?? ""} maxLength={300} /></label>
             <label>Дата<input name="date" type="date" defaultValue={existingEntry?.date ?? initialDate} required /></label>
           </>
         )}
