@@ -7,10 +7,14 @@ on:
         required: false
         type: string
   push:
-    branches: [master, main]
+    branches: [master, main, feature/ios-quick-widget]
     paths:
       - '.github/workflows/ios.yml'
       - 'scripts/ios-build.sh'
+      - 'scripts/ios-widget.rb'
+      - 'native/ios-widget/**'
+      - 'tests/widgetRoute.test.ts'
+      - 'tests/e2e/widget-route.spec.ts'
       - 'scripts/offline-worker.js'
       - 'src/**'
       - 'server/src/financialModel.ts'
@@ -40,6 +44,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Prepare Xcode project generator
+        run: ruby -e 'require "xcodeproj"; require "rexml/document"' || gem install xcodeproj rexml --no-document
       - run: bash scripts/ios-build.sh
         env:
           VITE_API_URL: ${{ inputs.api_url || vars.MONEYSTAT_API_URL }}
@@ -50,6 +56,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   windows:
+    if: github.ref != 'refs/heads/feature/ios-quick-widget'
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -70,3 +77,16 @@ jobs:
           path: release/*.exe
           if-no-files-found: error
           retention-days: 14
+  widget-browser:
+    if: github.ref == 'refs/heads/feature/ios-quick-widget'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm --prefix server ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e -- tests/e2e/widget-route.spec.ts

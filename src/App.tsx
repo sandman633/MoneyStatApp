@@ -1,7 +1,8 @@
 import MonthlyPayments from "./MonthlyPayments";
 import { deviceKey } from "./deviceProfile";
+import { consumeWidgetRoute, getWidgetRoute, subscribeWidgetRoute } from "./widgetRoute";
 import Appearance from "./Appearance";
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -70,6 +71,8 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
   const [{ load, change, restore, access, key: profileKey }] = useState(() => syncSession ? profileStore(syncSession.user.id) : profileStore(undefined, deviceKey));
   const [permissions, setPermissions] = useState<{ revision: number; authors: Record<string, string>; owners: Record<string, string> }>({ revision: 0, authors: {}, owners: {} });
   const [editingEntry, setEditingEntry] = useState<Entry | null>(null);
+  const [widgetEditor, setWidgetEditor] = useState(false);
+  const widgetRequest = useSyncExternalStore(subscribeWidgetRoute, getWidgetRoute);
   const familyMember = syncSession?.space?.role === "member";
   const spaceReady = !syncSession?.space || permissions.revision > 0;
   const canManage = !familyMember && spaceReady;
@@ -108,6 +111,20 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
       );
     return () => { alive = false; window.removeEventListener(profileChangedEvent, updated); };
   }, []);
+  useEffect(() => {
+    // Defer until the current profile and permissions are loaded. Never replace
+    // an open editor (including its unsaved draft) or an in-flight save.
+    if (!widgetRequest || !s || !spaceReady || modal || busy) return;
+    if (!consumeWidgetRoute(widgetRequest)) return;
+    setEditingEntry(null);
+    setQuickAccountId(null);
+    setError("");
+    setTab("overview");
+    setPeriodMode("month");
+    setMonth(today().slice(0, 7));
+    setWidgetEditor(true);
+    setModal(widgetRequest.kind);
+  }, [widgetRequest, s, spaceReady, modal, busy]);
   async function mutate(fn: (state: State) => void) {
     setBusy(true);
     setError("");
@@ -920,13 +937,14 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
           kind={modal}
           existingEntry={editingEntry ?? undefined}
           initialAccountId={quickAccountId ?? selectedAccount?.id}
+          focusAmount={widgetEditor}
           initialDate={periodMode === "day" ? day : today()}
           state={s}
           busy={busy}
           error={error}
-          close={() => setModal(null)}
+          close={() => { setWidgetEditor(false); setModal(null); }}
           save={async (fn) => {
-            if (await mutate(fn)) setModal(null);
+            if (await mutate(fn)) { setWidgetEditor(false); setModal(null); }
           }}
         />
       )}
@@ -937,6 +955,7 @@ function Editor({
   kind,
   existingEntry,
   initialAccountId,
+  focusAmount,
   initialDate,
   state,
   busy,
@@ -947,6 +966,7 @@ function Editor({
   kind: Exclude<Modal, null>;
   existingEntry?: Entry;
   initialAccountId?: string;
+  focusAmount?: boolean;
   initialDate: string;
   state: State;
   busy: boolean;
@@ -985,6 +1005,7 @@ function Editor({
     const previous = document.activeElement as HTMLElement;
     const dialog = document.querySelector("dialog");
     dialog?.showModal();
+    if (focusAmount) dialog?.querySelector<HTMLInputElement>(".amount-input input")?.focus();
     return () => previous?.focus();
   }, []);
   async function submit(e: FormEvent<HTMLFormElement>) {

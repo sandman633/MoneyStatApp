@@ -18,6 +18,7 @@ Use this file as the first orientation point. Read only the files relevant to th
 ```text
 src/
   main.tsx                React entry point -> AccountApp
+  widgetRoute.ts          iOS widget navigation inbox (no financial writes)
   AccountApp.tsx          login, cached sessions, profile/space selection
   authClient.ts           auth API and scoped session identity
   FamilyPanel.tsx         family management, invitations, moves, access archives
@@ -46,6 +47,8 @@ tests/
   e2e/*.spec.ts           Playwright desktop + mobile workflows
 electron/main.cjs          hardened Windows Electron shell
 android/                   generated/native Capacitor Android project
+native/ios-widget/         iOS WidgetKit extension and Capacitor navigation bridge
+scripts/ios-widget.rb      idempotent native iOS project customization
 scripts/convert-monefy.mjs offline Monefy CSV -> MoneyStat JSON converter
 server/
   src/http.ts             API routing and authorization guards
