@@ -1,7 +1,7 @@
 import MonthlyPayments from "./MonthlyPayments";
 import { deviceKey } from "./deviceProfile";
 import Appearance from "./Appearance";
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -75,6 +75,7 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
   const canManage = !familyMember && spaceReady;
   const canEdit = (entry: Entry) => spaceReady && (!familyMember || (entry.kind !== "transfer" && permissions.authors[entry.id] === syncSession?.user.id));
   const [syncStatus, setSyncStatus] = useState("");
+  const chartTouch = useRef<{ x: number; y: number; id: number } | null>(null);
   const [s, setS] = useState<State | null>(null),
     [error, setError] = useState(""),
     [tab, setTab] = useState(() => new URLSearchParams(location.hash.slice(1)).has("invite") ? "settings" : "overview"),
@@ -438,6 +439,23 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
                 <div className="chart-content">
                   <div
                     className="donut"
+                    onTouchStart={(event) => {
+                      const touch = event.touches.length === 1 ? event.touches[0] : null;
+                      chartTouch.current = touch ? { x: touch.clientX, y: touch.clientY, id: touch.identifier } : null;
+                    }}
+                    onTouchCancel={() => { chartTouch.current = null; }}
+                    onTouchEnd={(event) => {
+                      const start = chartTouch.current;
+                      chartTouch.current = null;
+                      if (!start || event.touches.length || periodMode !== "month") return;
+                      const touch = Array.from(event.changedTouches).find(item => item.identifier === start.id);
+                      if (!touch) return;
+                      const dx = touch.clientX - start.x, dy = touch.clientY - start.y;
+                      if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+                        setHoverCategory(null);
+                        shift(dx < 0 ? -1 : 1);
+                      }
+                    }}
                     onPointerLeave={() => setHoverCategory(null)}
                     onPointerMove={(event) => {
                       if (event.pointerType === "touch") return;

@@ -470,6 +470,7 @@ header {
   min-height: 275px;
 }
 .donut {
+  touch-action: pan-y pinch-zoom;
   width: 222px;
   height: 222px;
   flex: 0 0 222px;
