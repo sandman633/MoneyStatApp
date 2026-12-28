@@ -54,3 +54,34 @@ test("доход, расход, валютный перевод, перезап�
   await page.locator('input[accept=".json,application/json"]').setInputFiles(path!);
   await expect(page.getByRole("status")).toContainText("восстановлена");
 });
+
+test("последний фильтр счетов сохраняется при перезапуске", async ({ page }) => {
+  await page.goto("/");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  const filter = page.getByLabel("Фильтр счетов");
+  await expect(filter).toHaveValue("all");
+  await click("Счета");
+  await click("Новый счёт");
+  await page.getByLabel("Название счёта").fill("Копилка");
+  await click("Сохранить");
+  await page.locator(".account-card").filter({ hasText: "Копилка" }).locator("strong").click();
+  const selected = await filter.inputValue();
+  expect(selected).not.toBe("all");
+  await page.reload();
+  await expect(filter).toHaveValue(selected);
+  await expect(page.locator(".balance-card")).toContainText("Выбранный счёт");
+  await filter.selectOption("all");
+  await page.reload();
+  await expect(filter).toHaveValue("all");
+  await filter.selectOption(selected);
+  await page.reload();
+  await expect(filter).toHaveValue(selected);
+  // A stale saved ID (e.g. after a remote account move) must never hide all data.
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find(key => key.startsWith("moneystat.overview.account.v1:"));
+    if (!key) throw Error("Нет сохранённого фильтра");
+    localStorage.setItem(key, "missing-account");
+  });
+  await page.reload();
+  await expect(filter).toHaveValue("all");
+});

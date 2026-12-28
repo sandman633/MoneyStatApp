@@ -69,6 +69,11 @@ function Symbol({ category }: { category?: Category }) {
 type Modal = Kind | "account" | "category" | null;
 export default function App({ accountPanel, accountNotice, spaceNotice, emailVerified = false, syncSession }: { accountPanel?: ReactNode; accountNotice?: string; spaceNotice?: string; emailVerified?: boolean; syncSession?: AuthSession }) {
   const [{ load, change, restore, access, key: profileKey }] = useState(() => syncSession ? profileStore(syncSession.user.id) : profileStore(undefined, deviceKey));
+  const accountPreferenceKey = `moneystat.overview.account.v1:${profileKey}`;
+  function readAccountPreference() {
+    try { return localStorage.getItem(accountPreferenceKey) || "all"; }
+    catch { return "all"; }
+  }
   const [permissions, setPermissions] = useState<{ revision: number; authors: Record<string, string>; owners: Record<string, string> }>({ revision: 0, authors: {}, owners: {} });
   const [editingEntry, setEditingEntry] = useState<Entry | null>(null);
   const [widgetEditor, setWidgetEditor] = useState(false);
@@ -83,7 +88,7 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
     [tab, setTab] = useState(() => new URLSearchParams(location.hash.slice(1)).has("invite") ? "settings" : "overview"),
     [modal, setModal] = useState<Modal>(null),
     [month, setMonth] = useState(today().slice(0, 7)),
-    [account, setAccount] = useState("all"),
+    [accountPreference, setAccountPreference] = useState(readAccountPreference),
     [displayMode, setDisplayMode] = useState("account"),
     [periodMode, setPeriodMode] = useState("month"),
     [day, setDay] = useState(today()),
@@ -150,6 +155,12 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
     setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
   }
   const index = useMemo(() => s ? indexOverview(s) : null, [s]);
+  const account = index?.accounts.has(accountPreference) ? accountPreference : "all";
+  function setAccount(value: string) {
+    setAccountPreference(value);
+    try { localStorage.setItem(accountPreferenceKey, value); }
+    catch { /* The filter still works when local storage is unavailable. */ }
+  }
   const selectedAccount = index?.accounts.get(account);
   const displayCurrency = displayMode === "account"
     ? selectedAccount?.currency ?? "RUB"
