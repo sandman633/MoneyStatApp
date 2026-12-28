@@ -14,27 +14,27 @@ test -s "$app/$ext/MoneyStatProbeWidget"
 plutil -lint "$app/Info.plist" "$app/$ext/Info.plist" Probe.entitlements
 xcrun lipo "$app/MoneyStatProbe" -verify_arch arm64
 xcrun lipo "$app/$ext/MoneyStatProbeWidget" -verify_arch arm64
-mkdir -p "$PWD/output"
-for variant in group baseline; do
-  stage="$out/$variant"
-  mkdir -p "$stage/Payload"
-  ditto "$app" "$stage/Payload/MoneyStatProbe.app"
-  copy="$stage/Payload/MoneyStatProbe.app"
-  # Ad-hoc signatures carry group metadata to the sideloader; not device
-  # provisioning. Both app and widget must be re-signed by the installer.
-  sign_args=(--force --sign - --timestamp=none)
-  if [[ "$variant" == group ]]; then
-    sign_args+=(--entitlements "$PWD/Probe.entitlements" --generate-entitlement-der)
-  fi
-  codesign "${sign_args[@]}" "$copy/$ext"
-  codesign "${sign_args[@]}" "$copy"
-  codesign --verify --deep --strict "$copy"
-  if [[ "$variant" == group ]]; then
-    codesign -d --entitlements :- "$copy" | grep -q 'group.app.moneystat.widgetprobe'
-    codesign -d --entitlements :- "$copy/$ext" | grep -q 'group.app.moneystat.widgetprobe'
-  fi
-  ipa="$PWD/output/MoneyStatProbe-$variant.ipa"
-  (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$ipa")
-  unzip -tq "$ipa"
-  unzip -l "$ipa" | grep 'Payload/MoneyStatProbe.app/PlugIns/MoneyStatProbeWidget.appex/Info.plist'
+mkdir -p "$PWD/output" "$out/stage/Payload"
+ditto "$app" "$out/stage/Payload/MoneyStatProbe.app"
+copy="$out/stage/Payload/MoneyStatProbe.app"
+# Ad-hoc metadata only; the user must re-sign both binaries with their Apple ID.
+# The placeholder prefix is replaced by the sideloader if it supports custom groups.
+for target in host extension; do
+  cp Probe.entitlements "$out/$target.plist"
+  bundle="app.moneystat.widgetprobe"
+  if [[ "$target" == extension ]]; then bundle="$bundle.widget"; fi
+  /usr/libexec/PlistBuddy -c "Add :application-identifier string 0000000000.$bundle" "$out/$target.plist"
 done
+codesign --force --sign - --timestamp=none --entitlements "$out/extension.plist" --generate-entitlement-der "$copy/$ext"
+codesign --force --sign - --timestamp=none --entitlements "$out/host.plist" --generate-entitlement-der "$copy"
+codesign --verify --deep --strict "$copy"
+for binary in "$copy" "$copy/$ext"; do
+  codesign -d --entitlements :- "$binary" > "$out/actual.plist"
+  grep -q 'keychain-access-groups' "$out/actual.plist"
+  grep -q '0000000000.app.moneystat.widgetprobe.shared' "$out/actual.plist"
+  if grep -q 'com.apple.security.application-groups' "$out/actual.plist"; then exit 1; fi
+done
+ipa="$PWD/output/MoneyStatProbe-keychain.ipa"
+(cd "$out/stage" && ditto -c -k --norsrc --keepParent Payload "$ipa")
+unzip -tq "$ipa"
+unzip -l "$ipa" | grep 'Payload/MoneyStatProbe.app/PlugIns/MoneyStatProbeWidget.appex/Info.plist'

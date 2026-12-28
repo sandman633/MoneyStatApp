@@ -4,51 +4,71 @@ import WidgetKit
 
 struct ProbeEntry: TimelineEntry {
     let date: Date
-    let state: ProbeState
-    let group: String?
+    let result: ProbeRead
 }
 struct ProbeProvider: TimelineProvider {
     func placeholder(in context: Context) -> ProbeEntry {
-        ProbeEntry(date: .now, state: ProbeState(), group: nil)
+        .init(date: .now, result: .init(state: nil, group: nil, status: 0, attempts: ""))
     }
     func getSnapshot(in context: Context, completion: @escaping (ProbeEntry) -> Void) {
-        completion(entry())
+        completion(.init(date: .now, result: ProbeStore.read()))
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<ProbeEntry>) -> Void) {
-        completion(Timeline(entries: [entry()], policy: .after(Date().addingTimeInterval(900))))
-    }
-    private func entry() -> ProbeEntry {
-        let group = ProbeStore.shared
-        return ProbeEntry(date: .now, state: ProbeStore.read(from: group?.1 ?? ProbeStore.local), group: group?.0)
+        completion(.init(entries: [.init(date: .now, result: ProbeStore.read())], policy: .after(Date().addingTimeInterval(900))))
     }
 }
-
 struct ProbeWidgetView: View {
     let entry: ProbeEntry
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text("Тестовый счёт").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button(intent: WidgetPingIntent()) {
-                    Text("Тест").font(.caption.weight(.medium))
-                }.buttonStyle(.borderless)
+            if let state = entry.result.state {
+                HStack {
+                    Text("Метка: \(state.marker)").font(.caption.monospaced())
+                    Spacer()
+                    Text(state.source).font(.caption2).foregroundStyle(.secondary)
+                }
+                if state.expanded {
+                    Text("Выберите счёт:").font(.caption)
+                    ForEach(state.accounts) { account in
+                        Button(intent: SelectAccountIntent(accountID: account.id)) {
+                            HStack {
+                                Text(account.name).font(.subheadline)
+                                Spacer()
+                                if account.id == state.selectedID { Image(systemName: "checkmark") }
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.blue)
+                    }
+                } else if let account = state.selected {
+                    Button(intent: ToggleAccountsIntent()) {
+                        HStack {
+                            Text(account.name).font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Image(systemName: "chevron.down")
+                        }
+                    }.buttonStyle(.borderless)
+                    Text("\(Double(account.balanceMinor) / 100, specifier: "%.2f") ₽")
+                        .font(.title2.bold()).minimumScaleFactor(0.65).lineLimit(1)
+                    HStack(spacing: 8) {
+                        Button(intent: TestAmountIntent(accountID: account.id, delta: 10_000)) {
+                            Label("+100", systemImage: "plus").frame(maxWidth: .infinity)
+                        }.tint(.green).buttonStyle(.bordered)
+                        Button(intent: TestAmountIntent(accountID: account.id, delta: -10_000)) {
+                            Label("−100", systemImage: "minus").frame(maxWidth: .infinity)
+                        }.tint(.red).buttonStyle(.bordered)
+                    }.font(.caption.weight(.semibold))
+                    Text(state.event).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
+                }
+            } else {
+                Text("MoneyStat Keychain").font(.headline)
+                Text("Метка не получена").font(.title3.bold())
+                Text(entry.result.message).font(.caption.monospaced())
+                Text("Откройте Probe и создайте новую метку").font(.caption)
             }
-            Text("\((Double(entry.state.balanceMinor) / 100).formatted(.number.precision(.fractionLength(2)))) ₽")
-                .font(.title2.bold()).minimumScaleFactor(0.7).lineLimit(1)
-            Text("Группа: \(entry.group == nil ? "нет" : "да") · Метка: \(entry.state.hostMarker.isEmpty ? "—" : entry.state.hostMarker)")
-                .font(.caption2).lineLimit(1)
-            Text(entry.state.status).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
-            HStack(spacing: 8) {
-                Button(intent: WidgetOperationIntent(kind: .income)) {
-                    Label("Доход", systemImage: "plus").frame(maxWidth: .infinity)
-                }.tint(.green).buttonStyle(.bordered)
-                Button(intent: WidgetOperationIntent(kind: .expense)) {
-                    Label("Расход", systemImage: "minus").frame(maxWidth: .infinity)
-                }.tint(.red).buttonStyle(.bordered)
-            }
-            .font(.subheadline.weight(.semibold))
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .containerBackground(.background, for: .widget)
     }
 }
@@ -59,8 +79,8 @@ struct MoneyStatProbeWidget: Widget {
         StaticConfiguration(kind: "MoneyStatProbeWidget", provider: ProbeProvider()) { entry in
             ProbeWidgetView(entry: entry)
         }
-        .configurationDisplayName("MoneyStat Probe")
-        .description("Проверка подписи, общего хранилища и системного ввода.")
+        .configurationDisplayName("MoneyStat Keychain")
+        .description("Тест общего Keychain и выбора счёта внутри виджета.")
         .supportedFamilies([.systemMedium])
     }
 }

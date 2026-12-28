@@ -3,49 +3,64 @@ import WidgetKit
 
 @main
 struct WidgetProbeApp: App {
-    var body: some Scene {
-        WindowGroup { ProbeScreen() }
-    }
+    var body: some Scene { WindowGroup { ProbeScreen() } }
 }
 
 struct ProbeScreen: View {
-    @State private var state = ProbeStore.state()
-    @State private var group = ProbeStore.shared?.0
-    @State private var error = ""
+    @State private var result = ProbeStore.read()
+    @State private var feedback = ""
     @Environment(\.scenePhase) private var scene
 
-    func refresh() {
-        group = ProbeStore.shared?.0
-        state = ProbeStore.state()
-        WidgetCenter.shared.reloadAllTimelines()
-    }
-
+    func refresh() { result = ProbeStore.read(); WidgetCenter.shared.reloadAllTimelines() }
     var body: some View {
         NavigationStack {
             List {
-                Section("Подпись и хранилище") {
-                    Text(group.map { "App Group: \($0)" } ?? "App Group: недоступна")
-                    Text("Bundle ID: \(Bundle.main.bundleIdentifier ?? "—")")
-                    Text("Метка: \(state.hostMarker.isEmpty ? "—" : state.hostMarker)")
-                    Text("Источник: \(state.source)")
-                }
-                Section("Тестовые данные") {
-                    Text("Баланс: \((Double(state.balanceMinor) / 100).formatted(.number.precision(.fractionLength(2)))) ₽")
-                    Text(state.status)
-                    Text(state.timestamp.formatted(date: .omitted, time: .standard))
-                    Button("Создать метку и сбросить тест") {
-                        do { try ProbeStore.reset(); error = ""; refresh() }
-                        catch { self.error = error.localizedDescription }
+                Section("Keychain Sharing") {
+                    Text("Тестовые данные. Без App Groups и сети.")
+                    Text("Метка: \(result.state?.marker ?? "—")").font(.title2.monospaced())
+                    Text("Группа: \(result.group ?? "—")").font(.caption).textSelection(.enabled)
+                    Text(result.message)
+                    Text(result.attempts).font(.caption.monospaced()).textSelection(.enabled)
+                    Button("Создать новую метку") {
+                        do { feedback = try ProbeStore.reset() }
+                        catch { feedback = error.localizedDescription }
+                        refresh()
                     }
-                    Button("Обновить диагностику") { refresh() }
-                    if !error.isEmpty { Text(error).foregroundStyle(.red) }
+                    if !feedback.isEmpty { Text(feedback).font(.caption).textSelection(.enabled) }
+                }
+                if let state = result.state {
+                    Section("Тестовые счета") {
+                        ForEach(state.accounts) { account in
+                            HStack {
+                                Text(account.name)
+                                Spacer()
+                                Text("\(Double(account.balanceMinor) / 100, specifier: "%.2f") ₽")
+                                if state.selectedID == account.id { Image(systemName: "checkmark") }
+                            }
+                        }
+                        Text("Событие: \(state.event)")
+                        Text("Источник: \(state.source)")
+                        Text(state.timestamp.formatted(date: .omitted, time: .standard))
+                        Button("Добавить +100 на выбранный счёт в приложении") {
+                            do {
+                                try ProbeStore.change { state in
+                                    if let i = state.accounts.firstIndex(where: { $0.id == state.selectedID }) {
+                                        state.accounts[i].balanceMinor += 10_000
+                                        state.event = "Тест +100 из приложения"
+                                    }
+                                }
+                                feedback = "Записано"
+                            } catch { feedback = error.localizedDescription }
+                            refresh()
+                        }
+                    }
                 }
                 Section("Проверка") {
-                    Text("Создайте метку, вернитесь на домашний экран и добавьте виджет MoneyStat Probe 4×2. Сравните метку, нажмите «Тест», затем «Расход» и попробуйте ввести сумму и категорию.")
-                    Text("После проверки снова откройте это приложение. Данные исключительно тестовые.")
+                    Button("Обновить диагностику") { refresh() }
+                    Text("Создайте новую метку. Добавьте виджет 4×2, сравните метки, раскройте список, выберите «Копилка» и нажмите +100. Вернитесь сюда: баланс должен быть 25 100 ₽, а событие — из extension. Затем добавьте ещё +100 из приложения и проверьте виджет.")
                 }
             }
-            .navigationTitle("MoneyStat Probe")
+            .navigationTitle("MoneyStat Keychain")
             .onChange(of: scene) { _, phase in if phase == .active { refresh() } }
         }
     }

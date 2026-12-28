@@ -1,7 +1,7 @@
-name: MoneyStat iOS Widget Probe
+name: MoneyStat iOS Keychain Probe
 on:
   push:
-    branches: [experiment/ios-widget-probe]
+    branches: [experiment/ios-keychain-probe]
     paths:
       - 'experiments/ios-widget-probe/**'
       - '.github/workflows/ios-widget-probe.yml'
@@ -14,21 +14,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Check Xcode and project generator
-        run: |
+      - run: |
           xcodebuild -version
           ruby -e 'require "xcodeproj"' || gem install xcodeproj --no-document --version 1.27.0
       - name: Build standalone probe
         run: bash experiments/ios-widget-probe/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: MoneyStatProbe-group
-          path: experiments/ios-widget-probe/output/MoneyStatProbe-group.ipa
-          if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MoneyStatProbe-baseline
-          path: experiments/ios-widget-probe/output/MoneyStatProbe-baseline.ipa
+          name: MoneyStatProbe-keychain
+          path: experiments/ios-widget-probe/output/MoneyStatProbe-keychain.ipa
           if-no-files-found: error
           retention-days: 14

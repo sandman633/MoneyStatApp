@@ -1,87 +1,44 @@
 import AppIntents
 import Foundation
 
-enum ProbeKind: String, AppEnum {
-    case income, expense
-    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Тип операции"
-    static var caseDisplayRepresentations: [Self: DisplayRepresentation] = [
-        .income: "Доход", .expense: "Расход"
-    ]
-    var label: String { self == .income ? "Доход" : "Расход" }
-}
-
-enum ProbeCategory: String, AppEnum {
-    case notSelected, categoryA, categoryB
-    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Тестовая категория"
-    static var caseDisplayRepresentations: [Self: DisplayRepresentation] = [
-        .notSelected: "Не выбрано", .categoryA: "Категория А", .categoryB: "Категория Б"
-    ]
-    var label: String {
-        switch self {
-        case .notSelected: return "Не выбрано"
-        case .categoryA: return "Категория А"
-        case .categoryB: return "Категория Б"
-        }
-    }
-}
-
-// Control action: verifies a widget button executes even if prompts are unsupported.
-struct WidgetPingIntent: AppIntent {
-    static var title: LocalizedStringResource = "Проверка кнопки"
+struct ToggleAccountsIntent: AppIntent {
+    static var title: LocalizedStringResource = "Открыть список счетов"
     static var openAppWhenRun = false
     func perform() async throws -> some IntentResult {
-        try ProbeStore.modify { $0.status = "Кнопка виджета сработала" }
+        try ProbeStore.change { $0.expanded.toggle(); $0.event = "Список счетов" }
         return .result()
     }
 }
-
-// Direct widget buttons receive assigned sentinel values. Explicit prompting is
-// the hypothesis being tested; some hosts do not support requestValue at all.
-struct WidgetOperationIntent: AppIntent {
-    static var title: LocalizedStringResource = "Тестовая операция из виджета"
+struct SelectAccountIntent: AppIntent {
+    static var title: LocalizedStringResource = "Выбрать тестовый счёт"
     static var openAppWhenRun = false
-    @Parameter(title: "Тип") var kind: ProbeKind
-    @Parameter(title: "Сумма") var amount: Double
-    @Parameter(title: "Категория") var category: ProbeCategory
-
+    @Parameter(title: "Счёт") var accountID: String
     init() {}
-    init(kind: ProbeKind) {
-        self.kind = kind
-        self.amount = 0
-        self.category = .notSelected
-    }
-
+    init(accountID: String) { self.accountID = accountID }
     func perform() async throws -> some IntentResult {
-        var value = amount
-        if value == 0 {
-            ProbeStore.mark("Запрашиваем сумму…")
-            // Intentionally propagate framework errors, including restart/cancel.
-            value = try await $amount.requestValue("Введите тестовую сумму")
+        try ProbeStore.change {
+            guard $0.accounts.contains(where: { $0.id == accountID }) else { return }
+            $0.selectedID = accountID
+            $0.expanded = false
+            $0.event = "Выбран счёт: \($0.selected?.name ?? "—")"
         }
-        var selection = category
-        if selection == .notSelected {
-            ProbeStore.mark("Запрашиваем категорию…")
-            selection = try await $category.requestValue("Выберите тестовую категорию")
-        }
-        try ProbeStore.post(amount: value, kind: kind, category: selection)
         return .result()
     }
 }
-
-// Control experiment in the Shortcuts host, without forcing a foreground app.
-struct ShortcutOperationIntent: AppIntent {
-    static var title: LocalizedStringResource = "MoneyStat Probe: тестовая операция"
+struct TestAmountIntent: AppIntent {
+    static var title: LocalizedStringResource = "Изменить тестовый баланс"
     static var openAppWhenRun = false
-    @Parameter(title: "Тип") var kind: ProbeKind
-    @Parameter(title: "Сумма") var amount: Double
-    @Parameter(title: "Категория") var category: ProbeCategory
-
-    static var parameterSummary: some ParameterSummary {
-        Summary("\(\.$kind) на \(\.$amount), категория \(\.$category)")
-    }
-
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        try ProbeStore.post(amount: amount, kind: kind, category: category)
-        return .result(dialog: "Тестовая операция сохранена.")
+    @Parameter(title: "Счёт") var accountID: String
+    @Parameter(title: "Сумма в копейках") var delta: Int
+    init() {}
+    init(accountID: String, delta: Int) { self.accountID = accountID; self.delta = delta }
+    func perform() async throws -> some IntentResult {
+        guard delta == 10_000 || delta == -10_000 else { return .result() }
+        try ProbeStore.change {
+            guard let index = $0.accounts.firstIndex(where: { $0.id == accountID }) else { return }
+            $0.accounts[index].balanceMinor += Int64(delta)
+            $0.event = "Тест \(delta > 0 ? "+100" : "−100") · \($0.accounts[index].name)"
+        }
+        return .result()
     }
 }

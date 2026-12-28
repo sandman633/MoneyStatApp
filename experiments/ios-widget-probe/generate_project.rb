@@ -22,8 +22,8 @@ widget.add_file_references([refs['ProbeStore.swift'], refs['ProbeIntents.swift']
       'TARGETED_DEVICE_FAMILY' => '1',
       'CODE_SIGNING_ALLOWED' => 'NO',
       'CODE_SIGNING_REQUIRED' => 'NO',
-      'CURRENT_PROJECT_VERSION' => '1',
-      'MARKETING_VERSION' => '0.1',
+      'CURRENT_PROJECT_VERSION' => '2',
+      'MARKETING_VERSION' => '0.2',
       'PRODUCT_NAME' => '$(TARGET_NAME)',
       'ENABLE_USER_SCRIPT_SANDBOXING' => 'NO'
     })
@@ -33,7 +33,7 @@ app.build_configurations.each do |config|
   config.build_settings.merge!({
     'PRODUCT_BUNDLE_IDENTIFIER' => 'app.moneystat.widgetprobe',
     'GENERATE_INFOPLIST_FILE' => 'YES',
-    'INFOPLIST_KEY_CFBundleDisplayName' => 'MoneyStat Probe',
+    'INFOPLIST_KEY_CFBundleDisplayName' => 'MoneyStat Keychain',
     'INFOPLIST_KEY_UIApplicationSceneManifest_Generation' => 'YES',
     'INFOPLIST_KEY_UILaunchScreen_Generation' => 'YES',
     'LD_RUNPATH_SEARCH_PATHS' => '$(inherited) @executable_path/Frameworks',
