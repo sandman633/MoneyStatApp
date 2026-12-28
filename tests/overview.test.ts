@@ -2,6 +2,24 @@ import { expect, it } from "vitest";
 import { balance, convert, initialState, totals, validate, type Entry } from "../src/model";
 import { groupHistory, indexOverview, operationDate, sumHistoryGroups, summarizeOverview } from "../src/overviewModel";
 
+it("не добавляет положительный или отрицательный остаток к обороту месяца", () => {
+  for (const opening of [100000, -100000]) {
+    const s = initialState();
+    const accountId = s.accounts[0].id;
+    s.accounts[0].opening = opening;
+    const income = s.categories.find(c => c.kind === "income")!.id;
+    const expense = s.categories.find(c => c.kind === "expense")!.id;
+    s.entries = [
+      { id: "old", kind: "income", accountId, categoryId: income, date: "2026-11-30", amount: 50000, note: "" },
+      { id: "in", kind: "income", accountId, categoryId: income, date: "2026-12-01", amount: 12000, note: "" },
+      { id: "out", kind: "expense", accountId, categoryId: expense, date: "2026-12-02", amount: 3000, note: "" },
+    ];
+    const result = summarizeOverview(s, indexOverview(s), "2026-12", accountId, "RUB");
+    expect(result.total).toEqual({ income: 12000, expense: 3000 });
+    expect(result.groups.reduce((sum, group) => sum + group.value, 0)).toBe(3000);
+  }
+});
+
 it("сохраняет балансы, сводку и группировку в разных валютах, включая обе стороны перевода", () => {
   const s = initialState();
   const rub = s.accounts[0];
