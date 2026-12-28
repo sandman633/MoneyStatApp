@@ -38,6 +38,7 @@
 | Импорт Monefy | Реализовано; обработка повторов и непарных строк с согласием | [HistoryImport](../src/HistoryImport.tsx), [monefyImport](../src/monefyImport.ts) | [parser](../tests/monefyImport.test.ts), [import UI](../tests/e2e/import.spec.ts) |
 | BACKUP-01; State v1, JSON-копии, транзакции | Реализовано | [financialModel](../server/src/financialModel.ts), [store](../src/store.ts) | [model](../tests/model.test.ts), [profiles](../tests/profiles.test.ts), [app](../tests/e2e/app.spec.ts) |
 | UI-01–02 | Реализовано; покрытие частичное | [App](../src/App.tsx), [styles](../src/style.css), [оформление](../src/Appearance.tsx) | [темы и палитры](../tests/e2e/appearance.spec.ts), [desktop/mobile workflows](../tests/e2e/app.spec.ts), [modal backdrop](../tests/e2e/modal-backdrop.spec.ts), [форма и фокус](../tests/e2e/categories.spec.ts), [размер полей автоплатежа](../tests/e2e/monthly.spec.ts), [группировка, даты, переход из карточек счетов, сенсорный фокус, сворачивание панелей и прокрутка обзора](../tests/e2e/overview-grouping.spec.ts); полный аудит доступности не выполнен |
+| DATE-03, VIEW-00 | Реализовано | [App](../src/App.tsx), [расчёт обзора](../src/overviewModel.ts) | [свайп и суммы](../tests/e2e/overview-swipe.spec.ts), [остатки и операции](../tests/overview.test.ts); проверка на устройстве необходима |
 
 ## Telegram и развёртывание
 
