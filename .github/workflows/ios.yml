@@ -1,5 +1,5 @@
 name: MoneyStat iOS
-run-name: ${{ inputs.watch_run && format('Watch iPhone run {0}', inputs.watch_run) || format('MoneyStat iOS · {0}', github.ref_name) }}
+run-name: ${{ inputs.watch_run && format('Watch iPhone run {0}', inputs.watch_run) || 'MoneyStat iOS' }}
 on:
   workflow_dispatch:
     inputs:

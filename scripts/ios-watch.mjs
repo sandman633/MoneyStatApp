@@ -30,8 +30,9 @@ export async function inspect({ id, sha, branch }, request = api) {
   if (!/^[1-9]\d*$/.test(id)) throw new Error('Invalid run ID')
   const path = `actions/runs/${id}`
   const run = await request(path)
-  if (run.head_sha !== sha || run.head_branch !== branch || run.path !== '.github/workflows/ios.yml'
-      || run.name !== 'MoneyStat iOS' || run.repository.private || !Number.isInteger(run.run_attempt)) {
+  // The API may expose the dynamic run title in "name". Identify the workflow by path.
+  if (String(run.id) !== id || run.head_sha !== sha || run.head_branch !== branch
+      || run.path !== '.github/workflows/ios.yml' || run.repository.private !== false || !Number.isInteger(run.run_attempt)) {
     throw new Error('Unexpected iOS run, branch, revision or repository')
   }
   const attempt = run.run_attempt

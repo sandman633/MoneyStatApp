@@ -30,6 +30,10 @@ async function check({ job, run, messages = [capacity], changed = {}, peers = []
 test('retries only the unassigned iPhone job, ignoring its own monitor', async () => {
   assert.equal(await check({ peers: [{ id: 33, head_branch: target.branch, display_title: 'Watch iPhone run 32' }] }), 'requested')
 })
+test('accepts a dynamic run title, but rejects a different run ID', async () => {
+  assert.equal(await check({ run: { name: 'MoneyStat iOS · feature/ios-quick-widget', status: 'queued' } }), 'wait')
+  await assert.rejects(check({ run: { id: 90 } }), /Unexpected iOS run/)
+})
 test('allows the last retry, then stops, including replacement SHAs', async () => {
   assert.equal(await check({ run: { run_attempt: 15 } }), 'requested')
   assert.equal(await check({ run: { run_attempt: 16 } }), 'stop')
