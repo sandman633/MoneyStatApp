@@ -1,7 +1,12 @@
 name: MoneyStat iOS
+run-name: ${{ inputs.watch_run && format('Watch iPhone run {0}', inputs.watch_run) || format('MoneyStat iOS · {0}', github.ref_name) }}
 on:
   workflow_dispatch:
     inputs:
+      watch_run:
+        description: "Internal monitor only. Leave blank to build."
+        required: false
+        type: string
       api_url:
         description: "HTTPS API origin (leave empty for local mode)"
         required: false
@@ -10,6 +15,8 @@ on:
     branches: [master, main, feature/ios-quick-widget]
     paths:
       - '.github/workflows/ios.yml'
+      - 'scripts/ios-watch.mjs'
+      - 'scripts/ios-watch.test.mjs'
       - 'scripts/ios-build.sh'
       - 'scripts/ios-widget.rb'
       - 'native/ios-widget/**'
@@ -31,8 +38,46 @@ on:
 permissions:
   contents: read
 jobs:
+  # A separate run can observe the completed build and retry only its iPhone job.
+  # Never grant Actions write access to the build, npm scripts or the widget tests.
+  start-watch:
+    if: ${{ !inputs.watch_run && github.run_attempt == 1 && !github.event.repository.private && github.ref_type == 'branch' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    timeout-minutes: 3
+    steps:
+      - name: Start the five-minute monitor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jq -n --arg ref "$GITHUB_REF_NAME" --arg id "$GITHUB_RUN_ID" \
+            '{ref: $ref, inputs: {watch_run: $id}}' | \
+            gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/ios.yml/dispatches" --input -
+  watch:
+    if: ${{ inputs.watch_run && !github.event.repository.private && github.ref_type == 'branch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    concurrency: ios-watch-${{ inputs.watch_run }}
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ios-watch.mjs
+          sparse-checkout-cone-mode: false
+      - name: Watch the requested SHA and retry confirmed capacity failures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WATCH_RUN: ${{ inputs.watch_run }}
+        run: node scripts/ios-watch.mjs
   iphone:
-    runs-on: macos-15
+    if: ${{ !inputs.watch_run }}
+    # GitHub expressions have no modulo operator. Even attempts use Intel.
+    runs-on: ${{ contains(fromJSON('["2","4","6","8","10","12","14","16"]'), github.run_attempt) && 'macos-15-intel' || 'macos-26' }}
     timeout-minutes: 25
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
@@ -56,7 +101,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   windows:
-    if: github.ref != 'refs/heads/feature/ios-quick-widget'
+    if: ${{ !inputs.watch_run && github.ref != 'refs/heads/feature/ios-quick-widget' }}
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -78,7 +123,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   widget-browser:
-    if: github.ref == 'refs/heads/feature/ios-quick-widget'
+    if: ${{ !inputs.watch_run && github.ref == 'refs/heads/feature/ios-quick-widget' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -86,6 +131,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - run: node --test scripts/ios-watch.test.mjs
       - run: npm ci
       - run: npm --prefix server ci
       - run: npx playwright install --with-deps chromium
