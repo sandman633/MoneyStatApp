@@ -1,6 +1,11 @@
 import { useRef, useState, type PointerEventHandler } from "react";
 
 type Direction = -1 | 1;
+// The previous month sits on the left. Dragging right brings it into view.
+function monthStep(dragDirection: Direction): Direction {
+  return dragDirection === 1 ? -1 : 1;
+}
+
 type Face = { label: string; amount: string; gradient: string; count: number };
 type Props = {
   current: Face;
@@ -38,7 +43,7 @@ export default function ExpenseDonut({ current, preview, onShift, onHover, onLea
       // The new month becomes the center. Keep the old face at the same screen position.
       from -= direction * strip.offsetWidth;
       setNeighbor({ side: direction, face: current });
-      onShift(direction);
+      onShift(monthStep(direction));
     }
     if (!from || drag.reduced || !strip.animate) {
       setNeighbor(null);
@@ -75,7 +80,8 @@ export default function ExpenseDonut({ current, preview, onShift, onHover, onLea
         const direction = dx > 0 ? 1 : -1;
         // Only calculate the adjacent month when the finger first moves toward it.
         if (Math.sign(drag.offset) !== direction) {
-          setNeighbor({ side: direction === 1 ? -1 : 1, face: preview(direction) });
+          const step = monthStep(direction);
+          setNeighbor({ side: step, face: preview(step) });
         }
         drag.offset = Math.sign(dx) * Math.min(Math.abs(dx), strip.offsetWidth);
         strip.style.transform = `translateX(${drag.offset}px)`;
