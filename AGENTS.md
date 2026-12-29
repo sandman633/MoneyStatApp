@@ -27,6 +27,7 @@ src/
   syncEvents.ts           foreground change stream and reconnection
   financialSync.ts        snapshot exchange, versions and automatic merge
   App.tsx                 app shell, navigation, overview/accounts/settings, editors
+  ExpenseDonut.tsx        sliding expense chart and month swipe gestures
   overviewModel.ts       indexed account balances, overview totals and history groups
   model.ts                re-export of shared server/src/financialModel.ts
   store.ts                Dexie IndexedDB load/change/restore transactions

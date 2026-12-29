@@ -22,6 +22,7 @@ on:
       - 'native/ios-widget/**'
       - 'tests/widgetRoute.test.ts'
       - 'tests/e2e/widget-route.spec.ts'
+      - 'tests/e2e/overview-swipe.spec.ts'
       - 'scripts/offline-worker.js'
       - 'src/**'
       - 'server/src/financialModel.ts'
@@ -135,4 +136,4 @@ jobs:
       - run: npm ci
       - run: npm --prefix server ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e -- tests/e2e/widget-route.spec.ts
+      - run: npm run test:e2e -- tests/e2e/widget-route.spec.ts tests/e2e/overview-swipe.spec.ts
