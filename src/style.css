@@ -469,15 +469,23 @@ header {
   gap: 25px;
   min-height: 275px;
 }
-.donut {
+.donut-viewport {
   touch-action: pan-y pinch-zoom;
   width: 222px;
   height: 222px;
   flex: 0 0 222px;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.donut-track { position: relative; height: 100%; }
+.donut-neighbor { position: absolute; top: 0; width: 100%; pointer-events: none; }
+.donut, .donut-neighbor { height: 100%; border-radius: 50%; }
+.donut-face {
+  height: 100%;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  transform: rotate(-0deg);
 }
 .donut-hole {
   width: 167px;
@@ -1090,7 +1098,7 @@ html:has(.modal[open]), body:has(.modal[open]) { overflow: hidden; overscroll-be
   .chart-content {
     gap: 45px;
   }
-  .donut {
+  .donut-viewport {
     width: 260px;
     height: 260px;
     flex-basis: 260px;
@@ -1272,7 +1280,7 @@ html:has(.modal[open]), body:has(.modal[open]) { overflow: hidden; overscroll-be
     gap: 18px;
     padding-top: 10px;
   }
-  .donut {
+  .donut-viewport {
     width: 224px;
     height: 224px;
     flex-basis: 224px;
