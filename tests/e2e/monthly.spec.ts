@@ -36,7 +36,13 @@ test("пустая форма, произвольный день пополне�
     );
     expect(sizes.every(size => size >= 16)).toBe(true);
     for (const field of ["Комментарий", "Сумма · RUB", "Число месяца", "Начать с месяца"]) {
-      await panel.getByLabel(field).focus();
+      const control = panel.getByLabel(field);
+      await control.focus();
+      expect(await control.evaluate(el => {
+        const bounds = el.getBoundingClientRect();
+        const label = el.closest("label")!.getBoundingClientRect();
+        return bounds.left >= label.left - 1 && bounds.right <= label.right + 1;
+      })).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
   }

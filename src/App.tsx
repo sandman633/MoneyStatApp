@@ -1,8 +1,9 @@
 import ExpenseDonut from "./ExpenseDonut";
 import MonthlyPayments from "./MonthlyPayments";
 import { deviceKey } from "./deviceProfile";
+import { widgetAccounts, syncWidget, consumeWidgetRoute, getWidgetRoute, subscribeWidgetRoute } from "./widgetRoute";
 import Appearance from "./Appearance";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -74,8 +75,15 @@ function Symbol({ category }: { category?: Category }) {
 type Modal = Kind | "account" | "category" | null;
 export default function App({ accountPanel, accountNotice, spaceNotice, emailVerified = false, syncSession }: { accountPanel?: ReactNode; accountNotice?: string; spaceNotice?: string; emailVerified?: boolean; syncSession?: AuthSession }) {
   const [{ load, change, restore, access, key: profileKey }] = useState(() => syncSession ? profileStore(syncSession.user.id) : profileStore(undefined, deviceKey));
+  const accountPreferenceKey = `moneystat.overview.account.v1:${profileKey}`;
+  function readAccountPreference() {
+    try { return localStorage.getItem(accountPreferenceKey) || "all"; }
+    catch { return "all"; }
+  }
   const [permissions, setPermissions] = useState<{ revision: number; authors: Record<string, string>; owners: Record<string, string> }>({ revision: 0, authors: {}, owners: {} });
   const [editingEntry, setEditingEntry] = useState<Entry | null>(null);
+  const [widgetEditor, setWidgetEditor] = useState(false);
+  const widgetRequest = useSyncExternalStore(subscribeWidgetRoute, getWidgetRoute);
   const familyMember = syncSession?.space?.role === "member";
   const spaceReady = !syncSession?.space || permissions.revision > 0;
   const canManage = !familyMember && spaceReady;
@@ -87,7 +95,7 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
     [tab, setTab] = useState(() => new URLSearchParams(location.hash.slice(1)).has("invite") ? "settings" : "overview"),
     [modal, setModal] = useState<Modal>(null),
     [month, setMonth] = useState(today().slice(0, 7)),
-    [account, setAccount] = useState("all"),
+    [accountPreference, setAccountPreference] = useState(readAccountPreference),
     [displayMode, setDisplayMode] = useState("account"),
     [periodMode, setPeriodMode] = useState("month"),
     [day, setDay] = useState(today()),
@@ -115,6 +123,28 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
       );
     return () => { alive = false; window.removeEventListener(profileChangedEvent, updated); };
   }, []);
+  useEffect(() => {
+    // Defer until the current profile and permissions are loaded. Never replace
+    // an open editor (including its unsaved draft) or an in-flight save.
+    if (!widgetRequest || !s || !spaceReady || modal || busy) return;
+    if (!consumeWidgetRoute(widgetRequest)) return;
+    const target = widgetRequest.ref
+      ? s.accounts.find(a => widgetAccounts.reference(profileKey, a.id) === widgetRequest.ref)
+      : undefined;
+    if (widgetRequest.ref && !target) {
+      setError("Счёт виджета недоступен. Проверьте профиль и выберите счёт заново.");
+      return;
+    }
+    setEditingEntry(null);
+    setQuickAccountId(target?.id ?? null);
+    if (target) setAccount(target.id);
+    setError("");
+    setTab("overview");
+    setPeriodMode("month");
+    setMonth(today().slice(0, 7));
+    setWidgetEditor(true);
+    setModal(widgetRequest.kind);
+  }, [widgetRequest, s, spaceReady, modal, busy]);
   async function mutate(fn: (state: State) => void) {
     setBusy(true);
     setError("");
@@ -138,6 +168,17 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
     setMonth(value => shiftedMonth(value, n));
   }
   const index = useMemo(() => s ? indexOverview(s) : null, [s]);
+  const account = index?.accounts.has(accountPreference) ? accountPreference : "all";
+  function setAccount(value: string) {
+    setAccountPreference(value);
+    try { localStorage.setItem(accountPreferenceKey, value); }
+    catch { /* The filter still works when local storage is unavailable. */ }
+  }
+  useEffect(() => {
+    if (Capacitor.getPlatform() !== "ios" || !index || !spaceReady) return;
+    syncWidget(widgetAccounts.snapshot(profileKey, index, account, fmt));
+  }, [profileKey, index, account, spaceReady]);
+  useEffect(() => () => syncWidget([]), [profileKey]);
   const selectedAccount = index?.accounts.get(account);
   const displayCurrency = displayMode === "account"
     ? selectedAccount?.currency ?? "RUB"
@@ -927,13 +968,14 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
           kind={modal}
           existingEntry={editingEntry ?? undefined}
           initialAccountId={quickAccountId ?? selectedAccount?.id}
+          focusAmount={widgetEditor}
           initialDate={periodMode === "day" ? day : today()}
           state={s}
           busy={busy}
           error={error}
-          close={() => setModal(null)}
+          close={() => { setWidgetEditor(false); setModal(null); }}
           save={async (fn) => {
-            if (await mutate(fn)) setModal(null);
+            if (await mutate(fn)) { setWidgetEditor(false); setModal(null); }
           }}
         />
       )}
@@ -944,6 +986,7 @@ function Editor({
   kind,
   existingEntry,
   initialAccountId,
+  focusAmount,
   initialDate,
   state,
   busy,
@@ -954,6 +997,7 @@ function Editor({
   kind: Exclude<Modal, null>;
   existingEntry?: Entry;
   initialAccountId?: string;
+  focusAmount?: boolean;
   initialDate: string;
   state: State;
   busy: boolean;
@@ -992,6 +1036,7 @@ function Editor({
     const previous = document.activeElement as HTMLElement;
     const dialog = document.querySelector("dialog");
     dialog?.showModal();
+    if (focusAmount) dialog?.querySelector<HTMLInputElement>(".amount-input input")?.focus();
     return () => previous?.focus();
   }, []);
   async function submit(e: FormEvent<HTMLFormElement>) {

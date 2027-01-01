@@ -10,4 +10,7 @@
 .recurring form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(215px,100%),1fr)); gap: 14px; margin: 16px 0; }
 .recurring form > :is(div,p) { grid-column: 1 / -1; margin: 0; }
 .recurring label { min-width: 0; }
-.recurring :is(input, select) { width: 100%; }
+.recurring :is(input, select) { display: block; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
+/* Native WebKit month controls can exceed the width of their grid cell. */
+.recurring input[type="month"] { -webkit-appearance: none; appearance: none; min-height: 44px; }
+.recurring input[type="month"]::-webkit-date-and-time-value { min-height: 1em; text-align: left; }

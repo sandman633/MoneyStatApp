@@ -1,3 +1,4 @@
+import { syncWidget } from "./widgetRoute";
 import { rememberDevice, usesDevice } from "./deviceProfile";
 import DeviceTransfer from "./DeviceTransfer";
 import Appearance from "./Appearance";
@@ -95,6 +96,8 @@ export default function AccountApp() {
     if (space) updated.space = space; else delete updated.space;
     saveSession(updated); setSession(updated); setLegacy(null); setSpaceNotice(reason); setError("");
   }
+  const profileVisible = session ? !reauth && ready && openedProfile === profileId(session) && !legacy : local;
+  useEffect(() => { if (!profileVisible) syncWidget([]); }, [profileVisible]);
   if (!session && local) return <App key="device" accountPanel={
     <section className="panel account-panel">
       <h2>На этом устройстве</h2>

@@ -11,6 +11,7 @@ if [[ -d ios/App ]]; then
 else
   npx --no-install cap add ios
 fi
+ruby scripts/ios-widget.rb
 if [[ "${1:-}" == "--prepare" ]]; then exit 0; fi
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
@@ -22,9 +23,16 @@ test -s "$app/public/index.html"
 cmp dist/index.html "$app/public/index.html"
 plutil -lint "$app/Info.plist"
 xcrun lipo "$app/App" -verify_arch arm64
+widget="$app/PlugIns/MoneyStatQuickWidget.appex"
+test -s "$widget/MoneyStatQuickWidget"
+plutil -lint "$widget/Info.plist"
+xcrun lipo "$widget/MoneyStatQuickWidget" -verify_arch arm64
+/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$widget/Info.plist" | grep -Fx com.apple.widgetkit-extension
+/usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes' "$app/Info.plist" | grep -F moneystat-widget
 mkdir -p "$out/Payload" release
 ditto "$app" "$out/Payload/App.app"
 ipa="$PWD/release/$name-unsigned.ipa"
 (cd "$out" && ditto -c -k --norsrc --keepParent Payload "$ipa")
 unzip -tq "$ipa"
+unzip -l "$ipa" | grep -F "Payload/App.app/PlugIns/MoneyStatQuickWidget.appex/Info.plist"
 unzip -p "$ipa" Payload/App.app/public/index.html | cmp dist/index.html -
