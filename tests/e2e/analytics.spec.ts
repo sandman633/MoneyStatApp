@@ -24,7 +24,7 @@ test("аналитика: категории, дни, месяцы, годы, с
   const calendar = (label: string) => filters.getByRole("group", { name: "Календарь: " + label });
   const showMonth = async (label: string, year: number, month: number) => {
     await calendar(label).getByLabel("Год календаря").selectOption(String(year));
-    await calendar(label).getByLabel("Месяц календаря").selectOption(String(month));
+    await calendar(label).getByLabel("Месяц календаря", { exact: true }).selectOption(String(month));
   };
   const day = (label: string, date: string) => calendar(label).locator(`button[data-date="${date}"]`);
   const wholeMonth = async (year: number, month: number) => {
@@ -44,6 +44,24 @@ test("аналитика: категории, дни, месяцы, годы, с
   await expect(primary).toContainText("01.10.2026 — 31.10.2026");
   await expect(filters.locator(".comparison-range")).toContainText("01.09.2026 — 30.09.2026");
 
+  const chart = page.locator(".category-chart");
+  await expect(chart.locator(".change-bars button")).toHaveCount(2);
+  await expect(chart.locator(".change-detail")).toContainText("100%");
+  await chart.getByRole("button", { name: /Рестораны/ }).click();
+  await expect(chart.locator(".change-detail")).toContainText("Ранее расходов не было");
+  await chart.getByText("Год к году").click();
+  await expect(chart.locator(".change-detail")).toContainText("16,67");
+  await expect(chart.locator(".change-detail")).toContainText("11.2025 – 10.2026");
+  const headings = page.locator(".analytics-page summary");
+  await expect(headings).toHaveCount(5);
+  for (const heading of await headings.all()) {
+    await heading.click();
+    await expect(heading.locator("..")).toHaveJSProperty("open", false);
+    await heading.click();
+  }
+  await expect(chart.locator(".change-detail")).toContainText("16,67");
+  await chart.getByText("Месяц к месяцу").click();
+
   // A first tap does not change the report; a second, earlier date normalizes the range.
   await primary.click();
   await day("Основной период", "2026-10-01").click();
@@ -58,7 +76,7 @@ test("аналитика: категории, дни, месяцы, годы, с
   await calendar("Основной период").getByRole("button", { name: "Отмена" }).click();
   await expect(primary).toContainText("01.09.2026 — 01.10.2026");
   await wholeMonth(2026, 10);
-  await filters.getByLabel("Сравнение", { exact: true }).selectOption("custom");
+  await filters.getByRole("combobox", { name: "Сравнение", exact: true }).selectOption("custom");
   await expect(comparison).toContainText("01.09.2026 — 30.09.2026");
   await comparison.click();
   await day("Период сравнения", "2026-09-30").click();
@@ -67,7 +85,7 @@ test("аналитика: категории, дни, месяцы, годы, с
   await wholeMonth(2026, 11);
   await expect(comparison).toContainText("01.09.2026 — 30.09.2026");
   await wholeMonth(2026, 10);
-  await filters.getByLabel("Сравнение", { exact: true }).selectOption("month");
+  await filters.getByRole("combobox", { name: "Сравнение", exact: true }).selectOption("month");
   await page.getByRole("button", { name: "Снять выбор", exact: true }).click();
   await page.getByRole("checkbox", { name: "Еда", exact: true }).check();
   await page.getByRole("checkbox", { name: "Рестораны", exact: true }).check();

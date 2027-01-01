@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { initialState } from "../src/model";
-import { expenseReport, monthRange, shiftRange, changeText, orderedRange, calendarMonth } from "../src/analyticsModel";
+import { categoryComparison, expenseReport, monthRange, shiftRange, changeText, orderedRange, calendarMonth } from "../src/analyticsModel";
 
 describe("аналитика расходов", () => {
   it("группирует выбранные категории, валюты и нулевые дни, исключая переводы и доходы", () => {
@@ -84,5 +84,24 @@ describe("календарь диапазона", () => {
     expect(calendarMonth("2027-02").blanks).toBe(0);
     expect(calendarMonth("2027-02").dates).toHaveLength(28);
     expect(calendarMonth("2026-12").dates).toHaveLength(31);
+  });
+});
+
+it("сравнивает соседние месяцы и два окна по 12 месяцев с нулевыми месяцами", () => {
+  const s = initialState(), accountId = s.accounts[0].id;
+  const [a, b] = s.categories.map(c => c.id);
+  const entry = (date: string, categoryId: string, amount: number) =>
+    ({ id: date, date, categoryId, amount, accountId, kind: "expense" as const, note: "" });
+  s.entries = [
+    entry("2022-02-28", a, 99999), entry("2022-03-01", a, 1200),
+    entry("2023-02-28", b, 2400), entry("2023-03-01", a, 600),
+    entry("2024-01-31", b, 1200), entry("2024-02-29", a, 1800), entry("2024-03-01", a, 99999),
+  ];
+  const compare = (annual: boolean) => categoryComparison(s, "2024-02", annual, [a, b], accountId, "RUB", "expense");
+  expect(compare(false).rows).toEqual([{ id: a, now: 1800, before: 0 }, { id: b, now: 0, before: 1200 }]);
+  expect(compare(true)).toEqual({
+    range: { start: "2023-03-01", end: "2024-02-29" },
+    reference: { start: "2022-03-01", end: "2023-02-28" },
+    rows: [{ id: a, now: 200, before: 100 }, { id: b, now: 100, before: 200 }],
   });
 });

@@ -89,3 +89,21 @@ export function calendarMonth(month: string) {
     dates: Array.from({ length: days }, (_, i) => month + "-" + String(i + 1).padStart(2, "0")),
   };
 }
+
+export function categoryComparison(state: State, month: string, annual: boolean, ids: string[],
+  account: string, currency: string, kind: "expense" | "income") {
+  const size = annual ? 12 : 1;
+  const last = monthRange(month);
+  const range = { start: shiftDate(last.start, 1 - size), end: last.end };
+  const reference = shiftRange(range, -size);
+  const totals = (period: DateRange) =>
+    expenseReport(state, period, "month", ids, account, currency, kind).categories;
+  const current = totals(range), previous = totals(reference);
+  const rows = ids.map(id => ({
+    id,
+    now: Math.round((current[id]?.total ?? 0) / size),
+    before: Math.round((previous[id]?.total ?? 0) / size),
+  })).filter(row => row.now || row.before)
+    .sort((a, b) => Math.max(b.now, b.before) - Math.max(a.now, a.before));
+  return { range, reference, rows };
+}

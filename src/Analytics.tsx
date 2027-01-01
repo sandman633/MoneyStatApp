@@ -4,7 +4,7 @@ import { BarChart3 } from "lucide-react";
 import { today, type State, type Category } from "./model";
 import { categoryIcons } from "./CategoryAppearance";
 import DateRangePicker from "./DateRangePicker";
-import { changeText, expenseReport, monthRange, shiftRange, type Bucket, type DateRange, type Grain } from "./analyticsModel";
+import { categoryComparison, changeText, expenseReport, monthRange, shiftRange, type Bucket, type DateRange, type Grain } from "./analyticsModel";
 
 const currencyFormats = new Map<string, Intl.NumberFormat>();
 function money(n: number, currency: string) {
@@ -46,8 +46,7 @@ function Histogram({ report, previous, range, reference, categories, currency, m
   const stack = (b: Bucket) => <span className="histogram-stack" style={{ height: `${max ? b.total / max * 100 : 0}%` }}>
     {categories.map((c) => b.categories[c.id] > 0 && <span key={c.id} style={{ backgroundColor: c.color, height: `${b.categories[c.id] / b.total * 100}%` }} />)}
   </span>;
-  return <section className="panel analytics-chart" onKeyDown={(e) => { if (e.key === "Escape") setActive(null); }}>
-    <h2>{title}{previous ? " · сравнение периодов" : ""}</h2>
+  return <div className="analytics-chart" onKeyDown={(e) => { if (e.key === "Escape") setActive(null); }}>
     <div className="chart-periods" onMouseLeave={() => setActive(null)}>
       {previous && <button type="button" className="previous-period" onPointerEnter={(event) => { if (event.pointerType !== "touch") setActive("total"); }} onFocus={() => setActive("total")} onBlur={() => setActive(null)} onClick={() => setActive("total")}><i />Сравнение · {rangeText(reference)}<b>{money(previous.total, currency)}</b></button>}
       <button type="button" onPointerEnter={(event) => { if (event.pointerType !== "touch") setActive("total"); }} onFocus={() => setActive("total")} onBlur={() => setActive(null)} onClick={() => setActive("total")}><i />Основной период · {rangeText(range)}<b>{money(report.total, currency)}</b></button>
@@ -78,7 +77,60 @@ function Histogram({ report, previous, range, reference, categories, currency, m
       </div>
     </div>
     </div>
-  </section>;
+  </div>;
+}
+
+function CategoryChart({ state, month, ids, categories, account, currency, kind }: {
+  state: State; month: string; ids: string[]; categories: Category[];
+  account: string; currency: string; kind: "expense" | "income";
+}) {
+  const [annual, setAnnual] = useState(false);
+  const [active, setActive] = useState("");
+  const { range, reference, rows } = useMemo(() =>
+    categoryComparison(state, month, annual, ids, account, currency, kind),
+    [state, month, annual, ids, account, currency, kind]);
+  const names = new Map(categories.map(c => [c.id, c.name]));
+  const peak = rows.length ? Math.max(rows[0].before, rows[0].now) : 1;
+  const selected = rows.find(row => row.id === active) ?? rows[0];
+  const formatPeriod = (period: DateRange) => {
+    const label = (date: string) => date.slice(5, 7) + "." + date.slice(0, 4);
+    return annual ? label(period.start) + " – " + label(period.end) : label(period.end);
+  };
+  return <details open className="panel category-chart">
+    <summary>Динамика по категориям</summary>
+    <div className="change-mode">
+      <button aria-pressed={!annual} onClick={() => setAnnual(false)}>Месяц к месяцу</button>
+      <button aria-pressed={annual} onClick={() => setAnnual(true)}>Год к году</button>
+    </div>
+    <p className="help">Последний месяц выбранного периода — {formatPeriod(monthRange(month))}. {annual
+      ? "Сравниваем среднемесячные суммы за два периода по 12 месяцев. Месяцы без операций считаем нулевыми."
+      : "Сравниваем его с предыдущим месяцем."} Учитываются только записанные операции.</p>
+    <div className="change-key"><span>Общая часть</span><span>Рост</span><span>Снижение</span></div>
+    {selected ? <>
+      <div className="change-bars">
+        {rows.map(({ id, before, now }) => {
+          const delta = now - before;
+          const percent = before ? Math.abs(delta / before * 100).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) : "";
+          return <button key={id} aria-pressed={selected.id === id}
+            onClick={() => setActive(id)} onFocus={() => setActive(id)}
+            aria-label={names.get(id) + ": " + money(before, currency) + " → " + money(now, currency)}>
+            <span>{!before ? "Новая" : !delta ? "0%" : (delta > 0 ? "+" : "−") + percent + "%"}</span>
+            <span className="change-track">
+              <span className={delta > 0 ? "increase" : "decrease"} style={{ height: Math.abs(delta) / peak * 100 + "%" }} />
+              <span style={{ height: Math.min(now, before) / peak * 100 + "%" }} />
+            </span>
+            <span>{names.get(id)}</span>
+          </button>;
+        })}
+      </div>
+      <div className="change-detail" aria-live="polite">
+        <b>{names.get(selected.id)} · {annual ? "в среднем за месяц" : "за месяц"}</b>
+        <span>{formatPeriod(reference)}<strong>{money(selected.before, currency)}</strong></span>
+        <span>{formatPeriod(range)}<strong>{money(selected.now, currency)}</strong></span>
+        <b>{changeText(selected.now, selected.before, currency, kind)}</b>
+      </div>
+    </> : <p>Нет операций за {formatPeriod(reference)} и {formatPeriod(range)}.</p>}
+  </details>;
 }
 
 export default function Analytics({ state }: { state: State }) {
@@ -121,6 +173,7 @@ export default function Analytics({ state }: { state: State }) {
   }
   return <div className="analytics-page">
     <section className="panel analytics-filters" aria-label="Фильтры аналитики">
+      <details open><summary>Фильтры</summary>
       <div className="analytics-fields">
         <label className="analytics-wide">Тип операций<select value={kind} onChange={(e) => { setKind(e.target.value as "expense" | "income"); setChosen(null); setExpanded([]); }}><option value="expense">Расходы</option><option value="income">Доходы</option></select></label>
         <DateRangePicker label="Основной период" value={range} open={openPicker === "primary"}
@@ -149,17 +202,22 @@ export default function Analytics({ state }: { state: State }) {
           : compare !== "none" && <p className="analytics-wide comparison-range">Период сравнения: <b>{rangeText(reference)}</b></p>}
       </div>
       <p className="help">{title}. Переводы и начальные остатки не учитываются. Все суммы, включая прошлые периоды, рассчитаны по текущим курсам.</p>
+      </details>
     </section>
     {error ? <p role="alert" className="alert">{error}</p> : report && <>
       {!ids.length && <p role="status" className="notice">Выберите хотя бы одну категорию.</p>}
+      <details open className="analytics-summary"><summary>Сводка</summary>
       <div className="analytics-metrics">
         <section className="panel"><small>Всего {noun}</small><strong data-testid="analytics-total">{money(report.total, displayCurrency)}</strong><small>{rangeText(range)}</small></section>
         <section className="panel"><small>Операций</small><strong>{report.count}</strong><small>Дней с операциями: {report.activeDays} из {report.days}</small></section>
         <section className="panel"><small>Средняя операция</small><strong>{money(report.average, displayCurrency)}</strong><small>В день: {money(Math.round(report.total / report.days), displayCurrency)}</small></section>
       </div>
+      </details>
       {!report.count && <p className="notice"><BarChart3 size={18} /> За выбранный период {noun} нет.</p>}
+      <details open className="panel"><summary>{title}{previous ? " · сравнение периодов" : ""}</summary>
       <Histogram key={`${kind}-${range.start}-${range.end}-${reference.start}-${reference.end}-${grain}-${compare}`} report={report} previous={previous} range={range} reference={reference} categories={selected} currency={displayCurrency} max={max} kind={kind} />
-      <section className="panel"><h2>По категориям</h2><div className="analytics-table-wrap"><table className="analytics-table"><thead><tr><th>Категория</th>{previous && <th>Период сравнения</th>}<th>{title} · основной период</th><th>Операций</th>{previous && <th>Изменение</th>}</tr></thead><tbody>
+      </details>
+      <details open className="panel"><summary>По категориям</summary><div className="analytics-table-wrap"><table className="analytics-table"><thead><tr><th>Категория</th>{previous && <th>Период сравнения</th>}<th>{title} · основной период</th><th>Операций</th>{previous && <th>Изменение</th>}</tr></thead><tbody>
         {selected.map((c) => {
           const current = report.categories[c.id] ?? { total: 0, count: 0, entries: [] }, before = previous?.categories[c.id]?.total ?? 0;
           const open = expanded.includes(c.id);
@@ -171,7 +229,9 @@ export default function Analytics({ state }: { state: State }) {
               })}</ul>}</section>)}</div>}
             </td></tr></Fragment>;
         })}
-      </tbody></table></div></section>
+      </tbody></table></div></details>
+      <CategoryChart state={state} month={range.end.slice(0, 7)} ids={ids} categories={selected}
+        account={account} currency={displayCurrency} kind={kind} />
     </>}
   </div>;
 }
