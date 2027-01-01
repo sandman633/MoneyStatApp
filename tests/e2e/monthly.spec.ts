@@ -11,8 +11,8 @@ test("пустая форма, произвольный день пополне�
   await click("Сохранить");
   await click("Новый автоплатёж");
   const panel = page.getByRole("region", { name: "Автоплатежи" });
-  await expect(panel.getByRole("combobox", { name: "Откуда" })).toHaveValue("");
-  await expect(panel.getByRole("combobox", { name: "Куда" })).toHaveValue("");
+  await expect(panel.getByRole("combobox", { name: "Откуда", exact: true })).toHaveValue("");
+  await expect(panel.getByRole("combobox", { name: "Куда", exact: true })).toHaveValue("");
   await expect(panel.getByLabel("Периодичность")).toHaveValue("1");
   await expect(panel.getByLabel("Сумма")).toHaveValue("");
   await expect(panel.getByLabel("Число месяца")).toHaveValue("");
@@ -20,7 +20,7 @@ test("пустая форма, произвольный день пополне�
   await click("Сохранить автоплатёж");
   await expect(panel.locator(".recurring-item")).toHaveCount(0);
   await expect(panel.getByRole("combobox", { name: "Куда", exact: true })).toHaveValue("");
-  await panel.getByRole("combobox", { name: "Откуда" }).selectOption({ label: "Основной счёт · RUB" });
+  await panel.getByRole("combobox", { name: "Откуда", exact: true }).selectOption({ label: "Основной счёт · RUB" });
   await expect(panel).toContainText("Тип операции: Расход");
   await panel.getByLabel("Число месяца").fill("17");
   await panel.getByLabel("Начать с месяца").fill("2027-01");
@@ -76,7 +76,7 @@ test("одна форма для дохода и расхода, полугод�
   const panel = page.getByRole("region", { name: "Автоплатежи" });
   for (const [side, kind, interval, note] of [["Куда", "Доход", "6", "Проценты"], ["Откуда", "Расход", "12", "Страховка"]]) {
     await click("Новый автоплатёж");
-    await panel.getByLabel(side, { exact: true }).selectOption({ index: 1 });
+    await panel.getByRole("combobox", { name: side, exact: true }).selectOption({ index: 1 });
     await expect(panel).toContainText("Тип операции: " + kind);
     await panel.getByLabel("Периодичность").selectOption(interval);
     await panel.getByLabel("Категория").selectOption({ index: 1 });
@@ -91,11 +91,11 @@ test("одна форма для дохода и расхода, полугод�
   await expect(income).toContainText("Раз в полгода");
   await expect(expense).toContainText("Раз в год");
   await income.getByRole("button", { name: "Изменить" }).click();
-  await expect(panel.getByLabel("Откуда")).toHaveValue("");
+  await expect(panel.getByRole("combobox", { name: "Откуда", exact: true })).toHaveValue("");
   await expect(panel.getByLabel("Периодичность")).toHaveValue("6");
   await click("Отмена");
   await expense.getByRole("button", { name: "Изменить" }).click();
-  await expect(panel.getByLabel("Куда")).toHaveValue("");
+  await expect(panel.getByRole("combobox", { name: "Куда", exact: true })).toHaveValue("");
   await expect(panel.getByLabel("Периодичность")).toHaveValue("12");
   await click("Отмена");
   await page.clock.setFixedTime(new Date(2027, 7, 15, 12));
