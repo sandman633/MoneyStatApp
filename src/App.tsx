@@ -1,3 +1,4 @@
+import ExpenseDonut from "./ExpenseDonut";
 import MonthlyPayments from "./MonthlyPayments";
 import { deviceKey } from "./deviceProfile";
 import Appearance from "./Appearance";
@@ -60,6 +61,11 @@ function fmt(n: number, c = "RUB") {
   return formatter.format(n / 100);
 }
 const monthFormat = new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric" });
+function shiftedMonth(value: string, delta: number) {
+  const d = new Date(value + "-02T12:00:00");
+  d.setMonth(d.getMonth() + delta);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
 const monthName = (value: string) => monthFormat.format(new Date(value + "-02T12:00:00"));
 function Symbol({ category }: { category?: Category }) {
   const Icon = categoryIcons[category?.icon ?? "other"] ?? Shapes;
@@ -75,7 +81,7 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
   const canManage = !familyMember && spaceReady;
   const canEdit = (entry: Entry) => spaceReady && (!familyMember || (entry.kind !== "transfer" && permissions.authors[entry.id] === syncSession?.user.id));
   const [syncStatus, setSyncStatus] = useState("");
-  const chartTouch = useRef<{ x: number; y: number; id: number } | null>(null);
+  const periodInput = useRef<HTMLInputElement>(null);
   const [s, setS] = useState<State | null>(null),
     [error, setError] = useState(""),
     [tab, setTab] = useState(() => new URLSearchParams(location.hash.slice(1)).has("invite") ? "settings" : "overview"),
@@ -129,9 +135,7 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
       setDay(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
       return;
     }
-    const d = new Date(month + "-02T12:00:00");
-    d.setMonth(d.getMonth() + n);
-    setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
+    setMonth(value => shiftedMonth(value, n));
   }
   const index = useMemo(() => s ? indexOverview(s) : null, [s]);
   const selectedAccount = index?.accounts.get(account);
@@ -362,6 +366,7 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
                 <label>
                   <span className="sr-only">{periodMode === "day" ? "День" : "Месяц"}</span>
                   <input
+                    ref={periodInput}
                     type={periodMode === "day" ? "date" : "month"}
                     value={periodMode === "day" ? day : month}
                     onChange={(e) => e.target.value && (periodMode === "day" ? setDay(e.target.value) : setMonth(e.target.value))}
@@ -437,27 +442,26 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
                 <div id="overview-expenses-content" hidden={!expensePanelExpanded}>
                 {expensePanelExpanded && <>
                 <div className="chart-content">
-                  <div
-                    className="donut"
-                    onTouchStart={(event) => {
-                      const touch = event.touches.length === 1 ? event.touches[0] : null;
-                      chartTouch.current = touch ? { x: touch.clientX, y: touch.clientY, id: touch.identifier } : null;
+                  <ExpenseDonut
+                    key={periodMode}
+                    current={{
+                      label: periodMode === "day" ? new Date(day + "T12:00:00").toLocaleDateString("ru-RU") : monthName(month),
+                      amount: fmt(total.expense, displayCurrency), gradient, count: groups.length,
                     }}
-                    onTouchCancel={() => { chartTouch.current = null; }}
-                    onTouchEnd={(event) => {
-                      const start = chartTouch.current;
-                      chartTouch.current = null;
-                      if (!start || event.touches.length || periodMode !== "month") return;
-                      const touch = Array.from(event.changedTouches).find(item => item.identifier === start.id);
-                      if (!touch) return;
-                      const dx = touch.clientX - start.x, dy = touch.clientY - start.y;
-                      if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-                        setHoverCategory(null);
-                        shift(dx < 0 ? -1 : 1);
-                      }
+                    preview={periodMode === "month" ? direction => {
+                      const next = shiftedMonth(month, direction);
+                      const data = summarizeOverview(state, index, next, account, displayCurrency);
+                      return { label: monthName(next), amount: fmt(data.total.expense, displayCurrency),
+                        gradient: data.gradient, count: data.groups.length };
+                    } : undefined}
+                    onShift={direction => {
+                      // Updating a focused month input can scroll it back into view.
+                      periodInput.current?.blur();
+                      setHoverCategory(null);
+                      shift(direction);
                     }}
-                    onPointerLeave={() => setHoverCategory(null)}
-                    onPointerMove={(event) => {
+                    onLeave={() => setHoverCategory(null)}
+                    onHover={(event) => {
                       if (event.pointerType === "touch") return;
                       const box = event.currentTarget.getBoundingClientRect();
                       const x = event.clientX - box.left - box.width / 2;
@@ -468,22 +472,7 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
                       const group = groups.find((g) => { sum += g.value / total.expense; return position < sum; });
                       setHoverCategory(group?.c.id ?? null);
                     }}
-                    style={{
-                      background: gradient
-                        ? `conic-gradient(${gradient})`
-                        : "var(--line)",
-                    }}
-                  >
-                    <div className="donut-hole">
-                      <span>{periodMode === "day" ? new Date(day + "T12:00:00").toLocaleDateString("ru-RU") : monthName(month)}</span>
-                      <strong>{fmt(total.expense, displayCurrency)}</strong>
-                      <small>
-                        {groups.length
-                          ? `${groups.length} категорий`
-                          : "Начните с первой записи"}
-                      </small>
-                    </div>
-                  </div>
+                  />
                   <div className="legend">
                     {groups.length ? (
                       groups.map((g) => (
