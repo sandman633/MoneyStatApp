@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Check, Monitor, Moon, Sun } from "lucide-react";
+import { syncWidgetTheme } from "./widgetRoute";
 import "./appearance.css";
 
 const modes = [["system", "Система", Monitor], ["light", "Светлая", Sun], ["dark", "Тёмная", Moon]] as const;
@@ -22,6 +23,7 @@ function read(): Theme {
 let current = read();
 function apply() {
   const { hue, mode } = current;
+  syncWidgetTheme({ hue, mode });
   const dark = mode === "dark" || (mode === "system" && system.matches);
   const root = document.documentElement;
   root.dataset.theme = dark ? "dark" : "light";

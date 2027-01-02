@@ -13,7 +13,7 @@ enum WidgetRouteInbox {
               url.host?.lowercased() == "operation",
               url.fragment == nil, url.user == nil,
               url.password == nil, url.port == nil,
-              ["/income", "/expense"].contains(url.path) else { return false }
+              ["/income", "/expense", "/overview"].contains(url.path) else { return false }
         let kind = String(url.path.dropFirst())
         var route = ["kind": kind]
         if url.query != nil {
@@ -46,6 +46,7 @@ public class WidgetRoutePlugin: CAPPlugin, CAPBridgedPlugin {
     public let jsName = "WidgetRoute"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "takePending", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "updateTheme", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "updateAccounts", returnType: CAPPluginReturnPromise)
     ]
     private var observer: NSObjectProtocol?
@@ -64,6 +65,20 @@ public class WidgetRoutePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private let writer = DispatchQueue(label: "app.moneystat.mobile.widget-snapshot")
+    @objc func updateTheme(_ call: CAPPluginCall) {
+        guard let mode = call.getString("mode"), ["system", "dark", "light"].contains(mode),
+              let hue = call.getInt("hue"), (0...359).contains(hue) else {
+            call.reject("Invalid widget theme")
+            return
+        }
+        writer.async {
+            do {
+                try WidgetStore.publishTheme(WidgetTheme(mode: mode, hue: hue))
+                call.resolve()
+            } catch { call.reject("Unable to update widget theme") }
+        }
+    }
+
     @objc func updateAccounts(_ call: CAPPluginCall) {
         guard let rows = call.getArray("accounts", JSObject.self) else {
             call.reject("Missing accounts")

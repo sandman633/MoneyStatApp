@@ -136,6 +136,12 @@ export default function App({ accountPanel, accountNotice, spaceNotice, emailVer
       return;
     }
     setEditingEntry(null);
+    if (widgetRequest.kind === "overview") {
+      setError("");
+      if (target) openAccountOverview(target.id);
+      else setTab("overview");
+      return;
+    }
     setQuickAccountId(target?.id ?? null);
     if (target) setAccount(target.id);
     setError("");

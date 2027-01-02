@@ -10,6 +10,12 @@ struct WidgetAccount: Codable, Equatable, Identifiable {
     var id: String { ref }
 }
 
+struct WidgetTheme: Codable, Equatable {
+    let mode: String
+    let hue: Int
+    static let standard = WidgetTheme(mode: "system", hue: 215)
+}
+
 // Only the app writes balances. The extension stores its UI state separately.
 enum WidgetStore {
     static let kind = "MoneyStatQuickWidget"
@@ -22,14 +28,24 @@ enum WidgetStore {
         kSecAttrSynchronizable as String: false
     ]
 
-    static func read() -> [WidgetAccount] {
+    // Keep the existing account format and deletion semantics on sign-out.
+    private static let themeQuery: [String: Any] = {
+        var item = query
+        item[kSecAttrAccount as String] = "appearance"
+        return item
+    }()
+
+    static func readTheme() -> WidgetTheme { decode(themeQuery) ?? .standard }
+    static func read() -> [WidgetAccount] { decode(query) ?? [] }
+
+    private static func decode<T: Decodable>(_ query: [String: Any]) -> T? {
         var request = query
         request[kSecReturnData as String] = true
         request[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
         guard SecItemCopyMatching(request as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data else { return [] }
-        return (try? JSONDecoder().decode([WidgetAccount].self, from: data)) ?? []
+              let data = item as? Data else { return nil }
+        return try? JSONDecoder().decode(T.self, from: data)
     }
 
     static func publish(_ accounts: [WidgetAccount]) throws {
@@ -41,7 +57,16 @@ enum WidgetStore {
             return
         }
         guard read() != accounts else { return }
-        let data = try JSONEncoder().encode(accounts)
+        try write(accounts, to: query)
+    }
+
+    static func publishTheme(_ theme: WidgetTheme) throws {
+        guard readTheme() != theme else { return }
+        try write(theme, to: themeQuery)
+    }
+
+    private static func write<T: Encodable>(_ value: T, to query: [String: Any]) throws {
+        let data = try JSONEncoder().encode(value)
         let values = [kSecValueData as String: data]
         var status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
         if status == errSecItemNotFound {

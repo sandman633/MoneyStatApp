@@ -6,13 +6,22 @@ afterEach(() => {
   if (request) consumeWidgetRoute(request);
 });
 describe("widget quick navigation", () => {
-  it("only accepts income and expense strings, no data payload", () => {
+  it("rejects unknown routes and data payloads", () => {
     for (const bad of [null, 10, "transfer", "income?amount=10", { kind: "income" }]) {
       publishWidgetRoute(bad);
       expect(getWidgetRoute()).toBeNull();
     }
     publishWidgetRoute("income");
     expect(getWidgetRoute()).toEqual({ kind: "income" });
+  });
+  it("opens the overview with an optional, validated account reference", () => {
+    publishWidgetRoute("overview", "cash");
+    expect(getWidgetRoute()).toBeNull();
+    publishWidgetRoute("overview");
+    expect(getWidgetRoute()).toEqual({ kind: "overview" });
+    const ref = crypto.randomUUID();
+    publishWidgetRoute("overview", ref);
+    expect(getWidgetRoute()).toEqual({ kind: "overview", ref });
   });
   it("consumes once, keeps latest route and notifies subscribers", () => {
     const listener = vi.fn();

@@ -47,11 +47,17 @@ test("widget targets its own account and rejects stale links across profiles", a
   const filter = page.getByLabel("Фильтр счетов");
   const id = await filter.locator("option").filter({ hasText: "Копилка" }).getAttribute("value");
   await filter.selectOption("all");
-  const route = (profile: string) => page.evaluate(async ({ id, profile }) => {
+  const route = (profile: string, kind = "expense") => page.evaluate(async ({ id, profile, kind }) => {
     const path = "/src/widgetRoute.ts";
     const { publishWidgetRoute, widgetAccounts } = await import(path);
-    publishWidgetRoute("expense", widgetAccounts.reference(profile, id));
-  }, { id, profile });
+    publishWidgetRoute(kind, widgetAccounts.reference(profile, id));
+  }, { id, profile, kind });
+  await click("Счета");
+  await route("device:v1", "overview");
+  await expect(filter).toHaveValue(id!);
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await expect(page.locator(".entry")).toHaveCount(0);
+  await filter.selectOption("all");
   await route("device:v1");
   await expect(page.locator("dialog select").first()).toHaveValue(id!);
   await page.getByLabel("Сумма · RUB").fill("70");

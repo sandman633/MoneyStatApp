@@ -2,9 +2,11 @@ import type { OverviewIndex } from "./overviewModel";
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 
 export type WidgetOperationKind = "income" | "expense";
-type WidgetRequest = { kind: WidgetOperationKind; ref?: string };
+type WidgetRequest = { kind: WidgetOperationKind | "overview"; ref?: string };
 type WidgetAccount = { ref: string; name: string; balance: string; preferred: boolean };
+type WidgetTheme = { mode: "light" | "dark" | "system"; hue: number };
 type WidgetBridge = {
+  updateTheme(theme: WidgetTheme): Promise<void>;
   takePending(): Promise<{kind?: unknown; ref?: unknown}>;
   updateAccounts(options: { accounts: WidgetAccount[] }): Promise<void>;
   addListener(event: "widgetRouteAvailable", callback: () => void): Promise<PluginListenerHandle>;
@@ -24,7 +26,7 @@ export function subscribeWidgetRoute(listener: () => void) {
 function notify() { for (const listener of subscribers) listener(); }
 
 export function publishWidgetRoute(kind: unknown, ref?: unknown) {
-  if (kind !== "income" && kind !== "expense") return;
+  if (kind !== "income" && kind !== "expense" && kind !== "overview") return;
   if (ref !== undefined && (typeof ref !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(ref))) return;
   pending = typeof ref === "string" ? { kind, ref } : { kind };
   notify();
@@ -77,6 +79,14 @@ export const widgetAccounts = {
     return accounts;
   }
 };
+
+// Theme updates never replay accounts from an earlier profile.
+export function syncWidgetTheme(theme: WidgetTheme) {
+  if (Capacitor.getPlatform() !== "ios") return;
+  writes = writes.then(() => bridge.updateTheme(theme)).catch(() => {
+    console.warn("Не удалось обновить оформление виджета.");
+  });
+}
 
 // Serialize updates so a previous profile cannot publish after sign-out.
 let writes = Promise.resolve();
